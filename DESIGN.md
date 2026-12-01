@@ -33,3 +33,17 @@ Use a directly playable canvas view, sun-faded concrete, warm sand, turquoise gl
 ## Future work
 
 Expand vehicle handling classes, add more authored landmarks between towns, optional delivery jobs, rival racers and garages for multiple owned cars. Keep activities independent so players can ignore any of them.
+
+## Playable milestone
+
+The first build includes all three regions, five city districts, sixteen named destinations, three closed-course time trials, a ghost pace car, short and long courier jobs, traffic, pedestrians, a patrol, the clinic, gun store, target challenge, clothing shop, dealership and paint bay. The starter coupe parks outside Palm Motel. Races started on foot lend a car and return the player's personal vehicle to its parking place afterward.
+
+The county's west-to-east span is about 2 minutes 32 seconds at the Comet GT's maximum speed before acceleration, turns or traffic. Most city blocks come from district-weighted layouts. Hand-placed destinations include Southbank Stadium, Starlite Drive-In, Terrace Gardens, East Foundry Yard, Pinewood Sawmill and Redrock Fuel.
+
+### Extension points
+
+- Add venues to the places array in game/world.js. Use a stable ID for saved jobs and race records. The atlas and local radar read the same array.
+- Race gates are ordered world positions. Keep them on connected roads and end away from the entry circle. The tests drive every shipped route using accelerator, brake and steering inputs.
+- Add shop inventory and payouts in game/sim.js. New cosmetic or vehicle options also need a visible representation in game/art.js.
+- A save currently stores one active personal car. A persistent multi-car garage needs a save migration and a vehicle selection screen.
+- The next gameplay milestone is rival drivers with distinct cornering and passing behavior. The current pace car follows the route at fixed speed.
