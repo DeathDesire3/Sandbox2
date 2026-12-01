@@ -7,6 +7,8 @@ const Scene = (() => {
   const radar = document.querySelector("#radar"), rc = radar.getContext("2d");
   const light = document.createElement("canvas"), lc = light.getContext("2d");
   let dpr = 1, view = { left: 0, top: 0, w: 1, h: 1, zoom: 1 };
+  const coarse = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+  const q = { dpr: coarse ? 1.35 : 1.6, max: coarse ? 1.5 : 1.6, budget: coarse ? 3 : 5 };
   const hyp = Math.hypot;
   const REGION_COL = { city: "#b6ab91", town: "#b5ab8b", forest: "#859263", desert: "#d5b884", beach: "#e4d2a2", airport: "#a39e8c", ocean: "#4d8f98" };
   const MAP_COL = { city: "#8d8f80", town: "#8f8e7c", forest: "#5f7655", desert: "#c2a273", beach: "#dcc893", airport: "#9a9586", ocean: "#3f7f8a" };
@@ -152,7 +154,7 @@ const Scene = (() => {
   // ---------------------------------------------------------------- world draw
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    dpr = Math.min(window.devicePixelRatio || 1, 1.6);
+    dpr = Math.min(window.devicePixelRatio || 1, q.dpr);
     const cw = Math.max(1, Math.round(w * dpr)), ch = Math.max(1, Math.round(h * dpr));
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
     return { w, h };
@@ -237,7 +239,7 @@ const Scene = (() => {
     c.imageSmoothingEnabled = false;
     const i0 = Math.max(0, Math.floor(view.left / B)), i1 = Math.min(W.cols - 1, Math.floor((view.left + view.w) / B));
     const j0 = Math.max(0, Math.floor(view.top / B)), j1 = Math.min(W.rows - 1, Math.floor((view.top + view.h) / B));
-    let budget = 5;
+    let budget = q.budget;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       let tile = A.cached(i, j);
       if (!tile && budget > 0) { tile = A.tile(i, j); budget--; }
@@ -265,6 +267,11 @@ const Scene = (() => {
     for (const v of ground) A.car(c, v, t);
     for (const p of E.peds) if (inView(p)) { if (p.dead) A.person(c, p, t); }
     for (const p of E.peds) if (inView(p) && !p.dead) A.person(c, p, t);
+    if (G.S.aimLine && G.aim.active && !G.S.cut) {
+      const pb = G.p.car || G.p, a = Math.atan2(G.aim.y - pb.y, G.aim.x - pb.x);
+      c.strokeStyle = "#ffe9a8aa"; c.lineWidth = 1.5; c.setLineDash([5, 6]);
+      c.beginPath(); c.moveTo(pb.x + Math.cos(a) * 12, pb.y + Math.sin(a) * 12); c.lineTo(pb.x + Math.cos(a) * 150, pb.y + Math.sin(a) * 150); c.stroke(); c.setLineDash([]);
+    }
     if (!G.p.car) {
       A.person(c, { ...G.p, weapon: G.p.cur, look: G.p.look }, t);
       if (!G.S.cut) A.poly(c, [[G.p.x - 3, G.p.y - 15], [G.p.x + 3, G.p.y - 15], [G.p.x, G.p.y - 11]], "#fff0c5");
@@ -417,5 +424,5 @@ const Scene = (() => {
     }
   }
 
-  return { draw, drawRadar, map, toWorld, icon, darkness, view, baseMap };
+  return { draw, drawRadar, map, toWorld, icon, darkness, view, baseMap, q };
 })();

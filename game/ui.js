@@ -11,7 +11,9 @@
     pause: "M8 5v14 M16 5v14",
     mute: "M3 9h4l5-4v14l-5-4H3z M16 9l5 6 M21 9l-5 6",
     sound: "M3 9h4l5-4v14l-5-4H3z M16 8q5 4 0 8 M19 5q8 7 0 14",
-    close: "M5 5l14 14 M19 5L5 19"
+    close: "M5 5l14 14 M19 5L5 19",
+    full: "M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5",
+    unfull: "M9 4v5H4 M15 4v5h5 M9 20v-5H4 M15 20v-5h5"
   };
   const icon = k => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="' + paths[k] + '"/></svg>';
   document.querySelectorAll("[data-icon]").forEach(v => v.innerHTML = icon(v.dataset.icon));
@@ -51,6 +53,38 @@
   ev("weapon", () => drawWeapon(true));
   ev("wanted", lvl => { if (lvl) Sfx.tone(300 + lvl * 80, .25, "square", .05); });
   ev("saved", () => Sfx.ping());
+  // ---------------------------------------------------------------- phone helpers
+  const store = { get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } } };
+  let haptics = store.get("sundown-haptics", "1") === "1";
+  const buzz = ms => { if (haptics && body.classList.contains("touch") && navigator.vibrate) try { navigator.vibrate(ms); } catch { /* unsupported */ } };
+  const root = document.documentElement;
+  const canFull = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+  const standalone = matchMedia("(display-mode: fullscreen)").matches || matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  function goFull() {
+    const f = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (!f || isFull()) return;
+    try { const r = f.call(root, { navigationUI: "hide" }); if (r && r.catch) r.catch(() => {}); } catch { /* denied */ }
+  }
+  function exitFull() { const f = document.exitFullscreen || document.webkitExitFullscreen; if (f && isFull()) try { const r = f.call(document); if (r && r.catch) r.catch(() => {}); } catch { /* ignore */ } }
+  const fullBtn = $("#btnFull");
+  fullBtn.hidden = !canFull || standalone;
+  fullBtn.onclick = () => isFull() ? exitFull() : goFull();
+  const fullIcon = () => { fullBtn.innerHTML = icon(isFull() ? "unfull" : "full"); };
+  document.addEventListener("fullscreenchange", fullIcon);
+  document.addEventListener("webkitfullscreenchange", fullIcon);
+  let installPrompt = null;
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; });
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(() => {});
+  ev("hurt", () => buzz(35));
+  ev("crash", d => { if (d.v === G.p.car) buzz(Math.min(90, 15 + d.power / 6)); });
+  ev("explosion", d => { if (distTo(d) < 500) buzz(90); });
+  ev("wasted", () => buzz([120, 60, 240]));
+  ev("busted", () => buzz([120, 60, 240]));
+  ev("land", v => { if (v === G.p.car) buzz(45); });
+  ev("shot", d => { if (d.player) buzz(7); });
+  ev("ping", () => buzz(20));
+
   function flashMoney(cls) { const m = $("#money"); m.classList.remove("flash", "loss"); void m.offsetWidth; m.classList.add(cls); setTimeout(() => m.classList.remove(cls), 500); }
 
   // ---------------------------------------------------------------- sound button
@@ -101,11 +135,26 @@
       (G.race ? '<button class="btn danger" id="abandon">Abandon race</button>' : "") +
       (S.delivery ? '<button class="btn" id="drop">Abandon delivery</button>' : "") +
       (S.taxi ? '<button class="btn" id="offduty">End taxi shift</button>' : "") +
-      '<button class="btn" id="zoomBtn">Camera: ' + ["Normal", "Far", "Close"][zoomMode] + '</button><button class="btn danger" id="reset">New game</button></div>');
+      '<button class="btn" id="zoomBtn">Camera: ' + ["Normal", "Far", "Close"][zoomMode] + "</button>" +
+      (body.classList.contains("touch") ? '<button class="btn" id="hapBtn">Vibration: ' + (haptics ? "On" : "Off") + "</button>" : "") +
+      (canFull && !standalone ? '<button class="btn" id="fullBtn2">' + (isFull() ? "Exit fullscreen" : "Fullscreen") + "</button>" : "") +
+      (installPrompt ? '<button class="btn" id="installBtn">Install app</button>' : "") +
+      '<button class="btn danger" id="reset">New game</button></div><h3>Cheat code</h3><form id="cheatForm" class="cheatrow"><input id="cheatIn" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Type a cheat…" maxlength="14"><button class="btn" type="submit">Enter</button></form><p class="small">Codes are listed in the Field guide.</p>');
     sheet.querySelector("#resume").onclick = () => view("play");
     sheet.querySelector("#openmap").onclick = () => view("map");
     sheet.querySelector("#handbook").onclick = () => view("guide");
     sheet.querySelector("#zoomBtn").onclick = () => { cycleZoom(); pauseMenu(); };
+    if (sheet.querySelector("#hapBtn")) sheet.querySelector("#hapBtn").onclick = () => { haptics = !haptics; store.set("sundown-haptics", haptics ? "1" : "0"); buzz(40); pauseMenu(); };
+    if (sheet.querySelector("#fullBtn2")) sheet.querySelector("#fullBtn2").onclick = () => { isFull() ? exitFull() : goFull(); setTimeout(pauseMenu, 300); };
+    if (sheet.querySelector("#installBtn")) sheet.querySelector("#installBtn").onclick = async () => { try { installPrompt.prompt(); await installPrompt.userChoice; } catch { /* dismissed */ } installPrompt = null; pauseMenu(); };
+    sheet.querySelector("#cheatForm").onsubmit = e => {
+      e.preventDefault();
+      const code = sheet.querySelector("#cheatIn").value.toUpperCase().replace(/[^A-Z]/g, "");
+      const known = D.cheats.some(c => c.code === code);
+      if (!known) { toast("Nothing happened…"); Sfx.deny(); return; }
+      view("play");
+      for (const ch of code) G.typeLetter(ch);
+    };
     if (G.race) sheet.querySelector("#abandon").onclick = () => { G.cancelRace(); view("play"); };
     if (S.delivery) sheet.querySelector("#drop").onclick = () => { G.cancelDelivery(); view("play"); };
     if (S.taxi) sheet.querySelector("#offduty").onclick = () => { G.toggleTaxi(); view("play"); };
@@ -353,6 +402,7 @@
   document.addEventListener("keydown", e => {
     const k = e.key.toLowerCase();
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!started) { if (k === "enter" || k === " ") { e.preventDefault(); if (!$("#play").hidden) begin(true); } return; }
     if (G.mode !== "play") {
       if (k === "escape") { e.preventDefault(); view("play"); }
       else if (k === "m" && (G.mode === "map" || G.mode === "pause")) view(G.mode === "map" ? "play" : "map");
@@ -393,13 +443,19 @@
   // mouse aim
   const cv = $("#world");
   let mouse = null;
-  cv.addEventListener("mousemove", e => { mouse = { x: e.clientX, y: e.clientY }; G.aim.active = true; });
-  cv.addEventListener("mousedown", e => { if (e.button === 0) { mouse = { x: e.clientX, y: e.clientY }; G.aim.active = true; G.aim.down = true; G.S.fireHeld = true; } });
+  cv.addEventListener("mousemove", e => { if (body.classList.contains("touch")) return; mouse = { x: e.clientX, y: e.clientY }; G.aim.active = true; });
+  cv.addEventListener("mousedown", e => { if (body.classList.contains("touch")) return; if (e.button === 0) { mouse = { x: e.clientX, y: e.clientY }; G.aim.active = true; G.aim.down = true; G.S.fireHeld = true; } });
   window.addEventListener("mouseup", () => { if (!body.classList.contains("touch")) { G.aim.down = false; G.S.fireHeld = false; } });
   cv.addEventListener("mouseleave", () => { G.aim.active = false; G.aim.down = false; G.S.fireHeld = false; });
   cv.addEventListener("wheel", e => { e.preventDefault(); G.cycleWeapon(e.deltaY > 0 ? 1 : -1); }, { passive: false });
   cv.addEventListener("contextmenu", e => e.preventDefault());
+  let touchAim = null;
   function updateAim() {
+    if (touchAim) {
+      const b = G.p.car || G.p, l = hyp(touchAim.dx, touchAim.dy) || 1;
+      G.aim.active = true; G.aim.x = b.x + touchAim.dx / l * 240; G.aim.y = b.y + touchAim.dy / l * 240;
+      return;
+    }
     if (!mouse || !G.aim.active || body.classList.contains("touch")) return;
     const r = cv.getBoundingClientRect(), w = Scene.toWorld(mouse.x - r.left, mouse.y - r.top);
     G.aim.x = w.x; G.aim.y = w.y;
@@ -419,9 +475,21 @@
     knob.style.transform = "translate(" + dx + "px," + dy + "px)";
     G.stick.x = dx / R; G.stick.y = dy / R; G.stick.active = true;
   };
-  zone.addEventListener("pointerdown", e => { e.preventDefault(); stickId = e.pointerId; zone.setPointerCapture(e.pointerId); stickMove(e); });
+  zone.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    if (stickId !== null) return;
+    stickId = e.pointerId;
+    zone.setPointerCapture(e.pointerId);
+    const zr = zone.getBoundingClientRect(), R = baseEl.offsetWidth / 2;
+    baseEl.style.left = Math.max(4, e.clientX - zr.left - R) + "px";
+    baseEl.style.top = Math.max(4, e.clientY - zr.top - R) + "px";
+    baseEl.style.bottom = "auto";
+    baseEl.classList.add("live");
+    zone.classList.add("active");
+    stickMove(e);
+  });
   zone.addEventListener("pointermove", e => { if (e.pointerId === stickId) stickMove(e); });
-  const stickEnd = e => { if (e.pointerId !== stickId) return; stickId = null; knob.style.transform = ""; G.stick.x = G.stick.y = 0; G.stick.active = false; };
+  const stickEnd = e => { if (e.pointerId !== stickId) return; stickId = null; knob.style.transform = ""; G.stick.x = G.stick.y = 0; G.stick.active = false; baseEl.style.left = baseEl.style.top = baseEl.style.bottom = ""; baseEl.classList.remove("live"); zone.classList.remove("active"); };
   zone.addEventListener("pointerup", stickEnd);
   zone.addEventListener("pointercancel", stickEnd);
   document.querySelectorAll("[data-hold]").forEach(b => {
@@ -434,9 +502,23 @@
   tap("#tUse", () => G.action());
   tap("#tWeapon", () => G.cycleWeapon(1));
   tap("#tHorn", horn);
-  const fire = $("#tFire");
-  fire.addEventListener("pointerdown", e => { e.preventDefault(); fire.setPointerCapture(e.pointerId); G.S.fireHeld = true; fire.classList.add("on"); });
-  const fireUp = () => { G.S.fireHeld = false; fire.classList.remove("on"); };
+  const fire = $("#tFire"), aimDot = $("#aimDot");
+  let fireC = null, fireId = null;
+  fire.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    fire.setPointerCapture(e.pointerId);
+    fireId = e.pointerId;
+    const r = fire.getBoundingClientRect();
+    fireC = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    G.S.fireHeld = true; fire.classList.add("on");
+  });
+  fire.addEventListener("pointermove", e => {
+    if (e.pointerId !== fireId || !fireC) return;
+    const dx = e.clientX - fireC.x, dy = e.clientY - fireC.y, d = hyp(dx, dy);
+    if (d > 16) { touchAim = { dx, dy }; const k = Math.min(1, d / 50) * 26 / d; aimDot.style.transform = "translate(" + dx * k + "px," + dy * k + "px)"; aimDot.style.opacity = 1; G.S.aimLine = true; }
+    else { touchAim = null; aimDot.style.opacity = 0; G.S.aimLine = false; G.aim.active = false; }
+  });
+  const fireUp = () => { G.S.fireHeld = false; fire.classList.remove("on"); fireId = null; fireC = null; touchAim = null; G.S.aimLine = false; G.aim.active = false; aimDot.style.opacity = 0; aimDot.style.transform = ""; };
   fire.addEventListener("pointerup", fireUp); fire.addEventListener("pointercancel", fireUp); fire.addEventListener("lostpointercapture", fireUp);
 
   // ---------------------------------------------------------------- HUD
@@ -522,7 +604,16 @@
   }
 
   // ---------------------------------------------------------------- loop
-  let last = 0, drawn = false;
+  let last = 0, drawn = false, started = false, ft = 16, slowT = 0, fastT = 0;
+  const Q = Scene.q;
+  function quality(dt) {
+    if (G.mode !== "play" || !started || document.hidden) return;
+    ft = ft * .95 + dt * 1000 * .05;
+    slowT = ft > 26 ? slowT + dt : 0;
+    fastT = ft < 15 ? fastT + dt : 0;
+    if (slowT > 2 && Q.dpr > .75) { Q.dpr = Math.max(.75, Q.dpr - .25); slowT = 0; if (Q.dpr <= 1) G.S.lowSpec = true; }
+    if (fastT > 8 && Q.dpr < Q.max) { Q.dpr = Math.min(Q.max, Q.dpr + .25); fastT = 0; if (Q.dpr > 1) G.S.lowSpec = false; }
+  }
   function zoomPref() {
     const w = innerWidth, h = innerHeight;
     G.S.zoomPref = W.clamp(Math.min(w, h) / 760, .5, 1.05) * [1, .72, 1.3][zoomMode];
@@ -536,19 +627,34 @@
     if (G.mode !== "play") drawn = true;
     if (G.mode === "range") { const left = Math.ceil((rangeEnd - now) / 1000); if (left <= 0) G.rangeReward(hits); else txt("rangeTime", left + "s"); }
     hud(dt);
+    quality(dt);
     Sfx.update(G);
     requestAnimationFrame(loop);
   }
   window.addEventListener("resize", () => { if (G.mode === "map" && mapState) { const ca = $("#atlas"); if (ca) { ca.width = ca.clientWidth; ca.height = ca.clientHeight; Scene.map(ca.getContext("2d"), ca.width, ca.height, mapState.cx, mapState.cy, mapState.units, mapState.sel, G.elapsed); } } });
-  // warm up the tiles around the player before the first frame
+  // warm up the tiles around the player, then show the start button
+  function begin(sound) {
+    if (started) return;
+    started = true;
+    const touch = body.classList.contains("touch");
+    if (touch && canFull && !standalone) goFull();
+    if (sound && !Sfx.on) $("#btnSound").onclick();
+    $("#boot").classList.add("gone");
+    buzz(30);
+    setTimeout(() => toast(touch ? "Thumb anywhere on the left to move · CAR to get in · USE for shops · drag FIRE to aim" : "WASD to move · F to get in a car · E at shops · M for the map"), 700);
+  }
   setTimeout(() => {
     const b = G.p.car || G.p;
     W.eachNear(b.x, b.y, innerWidth / 1.6 + 320, innerHeight / 1.6 + 320, (i, j) => A.tile(i, j));
     G.cam.x = b.x; G.cam.y = b.y;
     zoomPref();
-    $("#boot").classList.add("gone");
     drawWeapon(true);
     requestAnimationFrame(loop);
-    setTimeout(() => toast(body.classList.contains("touch") ? "Left stick to move · CAR to get in · USE for shops" : "WASD to move · F to get in a car · E at shops · M for the map"), 900);
+    const touch = body.classList.contains("touch");
+    $("#bootMsg").textContent = touch ? "Works in portrait or landscape" : "Click or press Enter to start";
+    $("#bootTip").textContent = touch ? "Tip: add it to your home screen to play fullscreen like an app." : "Tip: there are cheats in the Field guide.";
+    $("#play").hidden = false; $("#playQuiet").hidden = false;
+    $("#play").onclick = () => begin(true);
+    $("#playQuiet").onclick = () => begin(false);
   }, 40);
 })();

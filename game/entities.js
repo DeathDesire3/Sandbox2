@@ -743,13 +743,14 @@ const Ent = (() => {
     spawnTimer -= dt;
     if (spawnTimer <= 0 && !racing) {
       spawnTimer = .12;
-      const want = urb ? 22 : reg === "airport" ? 2 : reg === "beach" ? 6 : 7;
+      const low = G.S && G.S.lowSpec;
+      const want = urb ? (low ? 14 : 22) : reg === "airport" ? 2 : reg === "beach" ? 6 : low ? 5 : 7;
       const have = vehicles.filter(v => v.ai && v.ai.kind === "traffic").length;
       if (have < want) {
         const ang = rand() * Math.PI * 2, dist = viewR + 60 + rand() * 260;
         spawnTraffic(px + Math.cos(ang) * dist, py + Math.sin(ang) * dist);
       }
-      spawnPedsAround(px, py, urb ? 30 : reg === "beach" ? 14 : 0, viewR);
+      spawnPedsAround(px, py, urb ? (low ? 18 : 30) : reg === "beach" ? (low ? 8 : 14) : 0, viewR);
       // police reinforcement
       const lvl = G.wanted.level;
       if (lvl > 0) {

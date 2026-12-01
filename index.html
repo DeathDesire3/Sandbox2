@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#1d2621">
 <title>Sundown County · Free roam</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="game/style.css">
 </head>
 <body>
@@ -40,13 +46,14 @@
     <button id="btnMap" class="iconbtn" aria-label="Map (M)" title="Map (M)"><i data-icon="map"></i></button>
     <button id="btnSound" class="iconbtn" aria-label="Turn sound on" title="Sound"><i data-icon="mute"></i></button>
     <button id="btnPause" class="iconbtn" aria-label="Pause (Esc)" title="Pause (Esc)"><i data-icon="pause"></i></button>
+    <button id="btnFull" class="iconbtn" aria-label="Fullscreen" title="Fullscreen" hidden><i data-icon="full"></i></button>
   </div>
 
   <div id="touch" aria-hidden="true">
     <div id="stickZone"><div id="stickBase"><div id="stickKnob"></div></div></div>
     <div id="pads">
       <button data-hold="gas" class="pad car-only big">GAS</button>
-      <button id="tFire" class="pad big foot-or-gun">FIRE</button>
+      <button id="tFire" class="pad big foot-or-gun"><span>FIRE</span><i id="aimDot"></i></button>
       <button data-hold="brake" class="pad car-only">BRAKE</button>
       <button data-hold="run" class="pad foot-only">RUN</button>
       <button data-hold="hand" class="pad car-only">DRIFT</button>
@@ -59,7 +66,16 @@
 
   <section id="overlay" hidden aria-label="Game menu"></section>
   <div id="flash"></div>
-  <div id="boot"><div><strong>Sundown <em>County</em></strong><span>Paving the roads…</span></div></div>
+  <div id="boot">
+    <div class="bootCard">
+      <img src="icons/icon-192.png" alt="" width="96" height="96">
+      <strong>Sundown <em>County</em></strong>
+      <span id="bootMsg">Paving the roads…</span>
+      <button id="play" class="btn primary" hidden>Tap to play</button>
+      <button id="playQuiet" class="linkbtn" hidden>Play without sound</button>
+      <small id="bootTip"></small>
+    </div>
+  </div>
 </main>
 <script src="game/world.js"></script>
 <script src="game/data.js"></script>

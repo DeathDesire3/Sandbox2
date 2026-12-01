@@ -2,7 +2,23 @@
 
 An original top-down open-world sandbox in the spirit of the classic crime-sandbox games. There's no story: steal cars, race, shop, get chased, buy property and explore a county with a big city, a forest and a desert. Everything is generated in code, so there's nothing to download and no build step.
 
-## Play
+## Play on your phone (no installs)
+
+The game is plain HTML and JavaScript. There's no `npm`/`pnpm install` and no build step, so it just needs to be hosted.
+
+1. In a phone browser, open the repo on github.com and go to **Settings → Pages**.
+2. Set **Source** to *Deploy from a branch*, choose your branch (for example `main`) and **/ (root)**, then tap **Save**.
+3. About a minute later, play at **https://deathdesire3.github.io/Sandbox2/**
+4. Optional: in Chrome's ⋮ menu, tap **Add to Home screen** (or **Install app**). It then opens fullscreen like a normal app and works offline.
+
+Phone controls:
+- Put your left thumb anywhere on the left side and a joystick appears.
+- **FIRE** auto-aims when tapped. Hold it and drag in any direction to aim.
+- In a car you get **GAS / BRAKE / DRIFT** pedals, or push the stick forward to accelerate.
+- The pause menu has fullscreen, vibration, camera zoom and a box for typing cheats.
+- Graphics quality adjusts itself if the phone struggles.
+
+## Play on a computer
 
 Open **index.html** in a modern browser. For a stable save location, or to play on your phone over Wi-Fi, serve the folder:
 
