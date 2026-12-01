@@ -99,7 +99,7 @@ const Scene = (() => {
     lc.setTransform(1, 0, 0, 1, 0, 0);
     lc.globalCompositeOperation = "source-over";
     lc.clearRect(0, 0, light.width, light.height);
-    lc.fillStyle = "rgba(10,16,42," + (.72 * dark).toFixed(3) + ")";
+    lc.fillStyle = "rgba(10,16,42," + (.64 * dark).toFixed(3) + ")";
     lc.fillRect(0, 0, light.width, light.height);
     const z = view.zoom * dpr;
     lc.setTransform(z, 0, 0, z, -view.left * z, -view.top * z);
@@ -124,6 +124,10 @@ const Scene = (() => {
       hole(v.x + ca * (f + 100), v.y + sa * (f + 100), 50, .45);
       hole(v.x + ca * f, v.y + sa * f, 16, .9);
     }
+    for (const v of E.vehicles) if (v.neon && !v.dead && inView(v.x, v.y)) hole(v.x, v.y, v.M.len * 1.1, .7);
+    if (view.left + view.w > 198 * B && view.left < 231 * B && view.top + view.h > 40 * B && view.top < 56 * B) {
+      for (let x = 200 * B; x < 228.5 * B; x += 160) for (const y of [50 * B - 62, 50 * B + 62]) if (inView(x, y)) hole(x, y, 18, .9);
+    }
     const pb = G.p.car || G.p;
     hole(pb.x, pb.y, 46, .55);
     for (const f of E.fx) if ((f.kind === "fire" || f.kind === "flash") && inView(f.x, f.y)) hole(f.x, f.y, f.kind === "flash" ? 40 : 50, .6);
@@ -138,7 +142,6 @@ const Scene = (() => {
     c.globalCompositeOperation = "lighter";
     for (const v of E.vehicles) {
       if (v.dead || !inView(v.x, v.y)) continue;
-      if (v.neon) { c.save(); c.translate(v.x, v.y); c.rotate(v.a); c.globalAlpha = .55 * dark + .15; A.ellipse(c, 0, 0, v.M.len * .7, v.M.wid * .95, v.neon); c.restore(); c.globalAlpha = 1; }
       if (v.siren) { const on = Math.sin(t * 18) > 0; c.globalAlpha = .35 * dark + .1; A.ellipse(c, v.x, v.y, 34, 34, on ? "#ff3020" : "#2060ff"); c.globalAlpha = 1; }
       if ((v.driver || v.ai) && dark > .2) { const ca = Math.cos(v.a), sa = Math.sin(v.a), bk = -v.M.len / 2; c.globalAlpha = .5 * dark; A.ellipse(c, v.x + ca * bk, v.y + sa * bk, 7, 7, v.braking ? "#ff4030" : "#801810"); c.globalAlpha = 1; }
     }
@@ -251,6 +254,14 @@ const Scene = (() => {
     for (const dr of G.S.drops) if (inView(dr)) A.pickup(c, dr, t);
     const ground = [], air = [];
     for (const v of E.vehicles) if (inView(v, 80)) ((v.z || 0) > 3 ? air : ground).push(v);
+    const dk = darkness(G.clock);
+    for (const v of ground) if (v.neon && !v.dead) {
+      const r = v.M.len * .85, g = c.createRadialGradient(v.x, v.y, 2, v.x, v.y, r);
+      g.addColorStop(0, v.neon); g.addColorStop(1, v.neon + "00");
+      c.globalAlpha = .3 + dk * .55; c.fillStyle = g;
+      c.save(); c.translate(v.x, v.y); c.rotate(v.a); c.scale(1, .62); c.translate(-v.x, -v.y); c.beginPath(); c.arc(v.x, v.y, r, 0, 7); c.fill(); c.restore();
+      c.globalAlpha = 1;
+    }
     for (const v of ground) A.car(c, v, t);
     for (const p of E.peds) if (inView(p)) { if (p.dead) A.person(c, p, t); }
     for (const p of E.peds) if (inView(p) && !p.dead) A.person(c, p, t);

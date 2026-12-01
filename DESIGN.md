@@ -51,7 +51,7 @@ row 0 ┌────────────── PINEWOOD FOREST ────
 - **Towns.** Pinecrest (forest, `14–24 × 60–70`) and Dustwater (desert, `208–218 × 92–102`), each with services.
 - **Airport** `198–230 × 40–56`. Open tarmac with runways and hangars, plus a drag strip.
 - **Forest** to the west and north, with a lake. **Desert** to the east and south-east, with mesas and stunt ramps. The boundary is a wavy diagonal.
-- **Water.** A river runs north to south through the forest and the east side of the city into the ocean. Its smooth centre is `riverX(y)`. The ocean fills the south edge, with a beach band above it. Water blocks movement; cars that are pushed into it sink and are wrecked.
+- **Water.** A river runs north to south through the forest and the east side of the city into the ocean. Its smooth centre is `riverX(y)`. The ocean fills the south edge, with a beach band above it. Water is a solid barrier for people and cars. Bridges and the pier are the only ways across. (Swimming and sinking cars are on the roadmap.)
 
 **Roads** are axis-aligned lines on block boundaries, so every road node is a block corner `(i, j)`.
 - `vroad(i, j)` is the vertical segment on `x = i·B` from node `(i, j)` to `(i, j+1)`. `hroad(i, j)` is the horizontal segment on `y = j·B` from `(i, j)` to `(i+1, j)`. Each returns its road class: 0 none, 1 street (2 lanes, half-width 30), 2 avenue or highway (4 lanes, half-width 46).
@@ -149,7 +149,7 @@ The game clock runs 1 real second = 1 game minute. Night falls from 19:30 to 06:
 | Q / wheel / 1–7 | Change weapon |
 | G | Throw grenade (when owned) |
 | H | Horn. In a police car: siren |
-| T | Taxi duty (in a taxi) |
+| T (or E in a cab) | Taxi duty |
 | M | Map. Tap a destination for a GPS route |
 | C | Camera zoom |
 | Esc / P | Pause |
@@ -181,11 +181,18 @@ The game clock runs 1 real second = 1 game minute. Night falls from 19:30 to 06:
 
 ---
 
-## 7. Roadmap after v2
+## 7. Status
 
-1. Interiors: walk into shops and the safehouse.
-2. Gang territories with turf wars in East Foundry and the West End.
-3. Boats on the river and ocean, and a plane at the airport.
-4. More side jobs: paramedic, firefighter, vigilante, ambulance and fire trucks.
-5. A radio with procedural stations.
-6. Weather: rain in the city and forest, sandstorms in the desert.
+v2 is implemented as described above. All 11 Node tests pass. They cover world invariants, routes, driving, traffic flow, shops and saves, wanted level and respawn, two full races, stunt jumps, cheats, carjacking and taxi jobs.
+
+Traffic tuning notes: lanes keep to the driver's side through junctions. Deadlocks are broken by nudging past cross-traffic and swerving around wrecks. Cars stuck for more than 14 s are removed when off-screen.
+
+## 8. Roadmap
+
+1. Swimming, boats and cars that sink in water.
+2. Interiors: walk into shops and the safehouse.
+3. Gang territories with turf wars in East Foundry and the West End.
+4. A flyable plane at the airfield.
+5. More side jobs: paramedic, firefighter, vigilante, ambulance and fire trucks.
+6. A radio with procedural stations.
+7. Weather: rain in the city and forest, sandstorms in the desert.

@@ -1,41 +1,57 @@
 # Sundown County
 
-An original top-down driving sandbox. You start outside Palm Motel with $1,250 and a coral Comet GT parked at the curb. The city spans **110 × 84 blocks**. Highways continue into Pinewood Forest and Redrock Desert across a **192 × 144-block county**.
+An original top-down open-world sandbox in the spirit of the classic crime-sandbox games. There's no story: steal cars, race, shop, get chased, buy property and explore a county with a big city, a forest and a desert. Everything is generated in code, so there's nothing to download and no build step.
 
 ## Play
 
-Download or clone the repository and open **index.html** in a modern browser. All artwork, scripts and styles are local. For a consistent browser save location or to play from a phone on the same Wi-Fi, serve the checkout with Python.
+Open **index.html** in a modern browser. For a stable save location, or to play on your phone over Wi-Fi, serve the folder:
 
 ```sh
 python -m http.server 8000
 ```
 
-Open **http://localhost:8000** on the computer, or use the computer's LAN address and port 8000 on your phone. Progress saves in the current browser under the current origin.
+Then open **http://localhost:8000**. From a phone on the same Wi-Fi, use your computer's LAN IP with port 8000. Progress autosaves in the browser. Safehouses and properties also have a **Save game** button.
 
-| Control | Action |
-| --- | --- |
-| WASD or arrows | Walk, accelerate, brake, reverse and steer |
-| Shift / Space | Sprint on foot / handbrake while driving |
-| F | Enter a nearby vehicle or exit at low speed |
-| E | Use a venue or interact with a nearby car |
-| M | County map, destinations and waypoints |
-| Click / J | Aim and fire / fire in the current direction with an equipped sidearm |
-| Esc | Pause, resume or close a menu |
+### Controls
 
-Touch controls appear on devices with a coarse pointer. On the county map, drag to pan, select a venue or tap a point to mark it, and use **County** to see the whole region.
+| Keyboard & mouse | Touch | Action |
+| --- | --- | --- |
+| WASD / arrows | Left stick | Walk, or drive (W gas, S brake/reverse) |
+| Shift | RUN | Sprint |
+| Space | DRIFT | Handbrake |
+| F | CAR | Get in or out of a car, carjack |
+| E | USE | Shops, safehouses, skip race intro, taxi duty |
+| Mouse + click, or J | FIRE (auto-aim) | Shoot (drive-by with pistol or SMG) |
+| Q / wheel / 1–7 | WPN | Switch weapon |
+| G | — | Throw a grenade |
+| H | HORN | Horn, or siren in a police car |
+| T | USE (in a cab) | Taxi duty |
+| M | Map button / radar | County map with GPS routes and fast travel |
+| C | Pause → Camera | Camera zoom |
+| Esc / P | Pause button | Pause |
 
-## Things to do
+## What's in the county
 
-- **Race.** Head east from Palm Motel to the checkered circle on Palm Boulevard. Walk or drive in to trigger a camera intro and countdown. Follow the gold arrow through four gates on a closed course with a ghost pace car. Beat the clock for cash and a personal best. Pinewood Run and Redrock Rally each have a longer rural course. Starting on foot grants a temporary loaner.
-- **Run freight.** County Dispatch pays for short dealer trips, city deliveries, and cross-county hauls to the sawmill and desert fuel station. Drive to the marked stop and slow down to unload. An active delivery survives a reload.
-- **Customize.** Buy clothes and accessories at Thread Supply, repaint your current car at Sunset Customs, and choose from three handling classes at Vista Motors. The dealer replaces your current vehicle.
-- **Visit the gun store.** Tin Can Arms sells an arcade sidearm and runs a timed target challenge that pays per hit. Firing in town or taking moving traffic draws a patrol.
-- **Explore.** Drive through five city districts, visit the drive-in, steelworks, stadium and gardens, or head out on a rural highway. The county map offers direct travel to named locations during free roam.
-- **Recover.** Traffic and hard impacts cost HP. Palm Clinic sells treatment and handles knockouts. Parking, stepping out and walking away are always options in free roam.
+- **Huge map.** 256 × 192 blocks (82 × 61 km of game units). The city alone is 120 × 128 blocks, with avenues, superblocks, downtown towers, a river with bridges, and a beach with a pier. Out in the county are the Pinecrest and Dustwater towns, Mirror Lake, mesas and Redrock Airfield.
+- **Living streets.** Traffic follows lanes, stops at red lights and honks at you. Pedestrians walk the sidewalks, cross at crosswalks, panic at gunfire, and some swing back.
+- **Cars.** 16 models: compacts, muscle, sports, super and hyper cars, SUVs, pickups, a dune buggy, vans, trucks, a bus, police, an ambulance and a motorbike. They drift, take damage, smoke, catch fire and explode. Ramps launch you for stunt bonuses.
+- **Combat.** Fists, pistol, SMG, shotgun, rifle, RPG and grenades, plus body armor.
+- **Police.** Up to 5 stars. Patrol cars chase and ram, officers arrest or open fire, and a helicopter joins at 4 stars. Break line of sight to lose them, or drive into a spray shop. Getting caught means **BUSTED**; running out of health means **WASTED**.
+- **Shops.**
+  - Two clothing stores with a fitting-room preview (hats, glasses, tops, pants, shoes, extras).
+  - Three gun stores. Tin Can Arms also has a target range.
+  - Four spray shops with a drive-in cutscene: colours, two-tone, stripes, flames, checker, race numbers and neon underglow.
+  - Three car dealers with a 12-car garage.
+  - Five buyable properties.
+  - Hospitals, food stands, and marts you can rob.
+- **Races.** Nine race circles. Stop in one to trigger a letterbox flyover cutscene and a 3-2-1 countdown, then race three AI rivals for cash. Routes run through the city, across the bridges, along Ocean Drive, through the forest and desert, down the airfield drag strip, and on a cross-county Grand Tour.
+- **Side jobs.** Taxi fares, freight runs from County Dispatch, 50 hidden packages, 8 unique stunt jumps, and weapon and health pickups.
+- **Cheats.** Type them during play. The list is in the Field guide.
+- **Day and night.** Street lamps, headlights, sirens and neon light up the dark. Engine, gun, explosion and siren sounds are synthesized, so there are no audio files.
 
-## Continue development
+## Develop
 
-Read [DESIGN.md](DESIGN.md) for the design, implemented milestone and next steps. The simulation and world model run independently of the interface. Run the regression suite with Node.js 22 or newer.
+Read [DESIGN.md](DESIGN.md) for the design, the world layout and how to extend it. The simulation runs headless, so the tests drive the real game in Node 22+:
 
 ```sh
 node --test tests/sandbox.test.cjs
@@ -43,9 +59,11 @@ node --test tests/sandbox.test.cjs
 
 | File | Responsibility |
 | --- | --- |
-| game/world.js | World dimensions, roads, block generation, districts, destinations, race gates and vehicle specifications |
-| game/art.js | Cached terrain and architecture tiles, landmarks, people and vehicles |
-| game/sim.js | Movement, traffic, patrols, race phases, deliveries, shops and local saves |
-| game/scene.js | Camera, world rendering, radar and county atlas |
-| game/ui.js | Controls, shop and map screens, feedback and the animation loop |
-| game/style.css | HUD, overlays, desktop and touch layouts |
+| game/world.js | Regions, water, road graph, lots and buildings, venues, races, A* routing |
+| game/data.js | Vehicles, weapons, clothes, paints, liveries, neon, dealers, food, cheats |
+| game/entities.js | Vehicle physics, traffic/police/racer AI, pedestrians, bullets, explosions |
+| game/sim.js | Player, wanted level, shops, garage, races, jobs, stunts, pickups, saves |
+| game/art.js | Cached tile renderer and sprites (cars, people, props, pickups, paper doll) |
+| game/scene.js | Camera, world draw, day/night lighting, radar, county atlas |
+| game/audio.js | WebAudio synth |
+| game/ui.js | HUD, menus, keyboard/mouse/touch input, main loop |
