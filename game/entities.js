@@ -121,6 +121,10 @@ const Ent = (() => {
     const o = W.laneOffset(cls, lane);
     return { x: i * B + DX[d] * along - DY[d] * o, y: j * B + DY[d] * along + DX[d] * o };
   }
+  function entryPoint(i, j, d, cls, lane, dist) { // our lane (travelling in d), `dist` units before node (i,j)
+    const o = W.laneOffset(cls, lane);
+    return { x: i * B - DX[d] * dist - DY[d] * o, y: j * B - DY[d] * dist + DX[d] * o };
+  }
   function planNext(v) { // extend waypoint list from the current target node
     const ai = v.ai, [i, j] = ai.to, d = ai.d;
     const opts = [];
@@ -136,13 +140,13 @@ const Ent = (() => {
     const xIn = W.crossHW(i, j, d), xOut = W.crossHW(i, j, nd);
     const lane = cls === 2 ? ai.lane : 0, laneIn = cIn === 2 ? ai.lane : 0;
     if (nd === (d + 2) % 4) { // U-turn: loop through the node
-      ai.wp.push(lanePoint(i, j, (d + 2) % 4, cIn, laneIn, xIn + 4));
+      ai.wp.push(entryPoint(i, j, d, cIn, laneIn, xIn + 4));
       ai.wp.push({ x: i * B + DX[d] * 6, y: j * B + DY[d] * 6 });
     } else if (nd !== d) {
-      ai.wp.push(lanePoint(i, j, (d + 2) % 4, cIn, laneIn, xIn + 10));
+      ai.wp.push(entryPoint(i, j, d, cIn, laneIn, xIn + 10));
       const turnR = (nd - d + 4) % 4 === 1; // right turn hugs the corner
       const m = turnR ? .3 : .55;
-      const p1 = lanePoint(i, j, (d + 2) % 4, cIn, laneIn, 0), p2 = lanePoint(i, j, nd, cls, lane, 0);
+      const p1 = entryPoint(i, j, d, cIn, laneIn, 0), p2 = lanePoint(i, j, nd, cls, lane, 0);
       ai.wp.push({ x: p1.x * (1 - m) + p2.x * m + (DX[d] * (turnR ? -4 : 6)), y: p1.y * (1 - m) + p2.y * m + DY[d] * (turnR ? -4 : 6) });
     }
     ai.wp.push(lanePoint(i, j, nd, cls, lane, xOut + 12));
@@ -152,7 +156,7 @@ const Ent = (() => {
     ai.to = [i + DX[nd], j + DY[nd]];
     ai.cls = cls;
     const [ti, tj] = ai.to;
-    ai.wp.push(lanePoint(ti, tj, (nd + 2) % 4, cls, lane, W.crossHW(ti, tj, nd) + 10));
+    ai.wp.push(entryPoint(ti, tj, nd, cls, lane, W.crossHW(ti, tj, nd) + 10));
     ai.stopIdx = ai.wp.length - 1;
   }
   function follow(v, dt, want) {
@@ -176,6 +180,7 @@ const Ent = (() => {
         tx = q.x; ty = q.y;
       }
     }
+    if (ai.swerve) { const ha = Math.atan2(ty - v.y, tx - v.x); tx += Math.sin(ha) * ai.swerve; ty -= Math.cos(ha) * ai.swerve; }
     const da = angDiff(v.a, Math.atan2(ty - v.y, tx - v.x));
     v.ctl.steer = clamp(da * 2.6, -1, 1);
     // slow for turns
@@ -190,10 +195,11 @@ const Ent = (() => {
     v.ctl.brake = s > want + 18 ? clamp((s - want) / 80, .3, 1) : 0;
     v.ctl.hand = want <= 0 && s < 30 ? 1 : 0;
   }
-  function obstacleAhead(v, range) {
+  function obstacleAhead(v, range, ignore = null) {
     const c = Math.cos(v.a), s = Math.sin(v.a);
     let best = Infinity, who = null;
     const test = (o, rad) => {
+      if (o === ignore) return;
       const dx = o.x - v.x, dy = o.y - v.y, along = dx * c + dy * s;
       if (along < 0 || along > range) return;
       const across = Math.abs(-dx * s + dy * c);
@@ -217,11 +223,22 @@ const Ent = (() => {
       const ahead = (stop.x - v.x) * Math.cos(v.a) + (stop.y - v.y) * Math.sin(v.a);
       if (ahead > 2 && d < 170 && (st === "r" || st === "y" && d > 50)) want = Math.min(want, Math.max(0, (d - 14) * 1.3));
     }
-    const ob = obstacleAhead(v, 120);
+    ai.nudge = Math.max(0, (ai.nudge || 0) - dt);
+    const ob = obstacleAhead(v, 120, ai.nudge > 0 ? ai.ignore : null);
     if (ob.who) {
       want = Math.min(want, Math.max(0, (ob.dist - 36) * 1.9));
-      if (ob.who === G?.p || ob.who.driver === "player") { ai.block = (ai.block || 0) + dt; if (ai.block > 1.6 && v.horn <= 0) { v.horn = 1.2; G.emit("horn", v); } }
-    } else ai.block = 0;
+      const o = ob.who, isCar = !!o.M;
+      if (o === G?.p || o.driver === "player") { ai.block = (ai.block || 0) + dt; if (ai.block > 1.6 && v.horn <= 0) { v.horn = 1.2; G.emit("horn", v); } }
+      // deadlock breaking: cross traffic, wrong-way cars, wrecks and abandoned cars
+      if (isCar && speedOf(v) < 12) {
+        const idle = !o.ai || o.dead || speedOf(o) < 8;
+        const across = Math.abs(angDiff(v.a, o.a)) > .6;
+        if (idle && (across || !o.driver || o.dead)) ai.waitT = (ai.waitT || 0) + dt;
+        if (ai.waitT > 2.4) { ai.nudge = 2.4; ai.ignore = o; ai.swerve = !across ? 26 : 0; ai.waitT = 0; ai.nudges = (ai.nudges || 0) + 1; }
+      }
+    } else { ai.block = 0; ai.waitT = 0; }
+    if (ai.nudge <= 0) ai.swerve = 0;
+    ai.idle = speedOf(v) < 5 ? (ai.idle || 0) + dt : 0;
     v.horn = Math.max(0, v.horn - dt);
     throttle(v, want);
     // stuck recovery
@@ -233,7 +250,7 @@ const Ent = (() => {
     const cls = W.edge(i, j, d);
     v.ai = { kind, from: [i, j], to: [i + DX[d], j + DY[d]], d, lane, cls, wp: [], prev: null, cruise: 0, panic: 0, stopIdx: -1, turnAt: -1 };
     const [ti, tj] = v.ai.to;
-    v.ai.wp.push(lanePoint(ti, tj, (d + 2) % 4, cls, cls === 2 ? lane : 0, W.crossHW(ti, tj, d) + 10));
+    v.ai.wp.push(entryPoint(ti, tj, d, cls, cls === 2 ? lane : 0, W.crossHW(ti, tj, d) + 10));
     v.ai.stopIdx = 0;
     v.ai.prev = { x: v.x, y: v.y };
     const urb = W.urban(W.region(i, j));
@@ -461,7 +478,7 @@ const Ent = (() => {
           p.a = Math.atan2(plTarget.y - p.y, plTarget.x - p.x);
           if (d > 140) moveTo(p, plTarget.x, plTarget.y, 85, dt), p.running = true; else p.moving = false;
           p.fireT -= dt;
-          if (p.fireT <= 0) { const wp = D.weapons[p.armed]; p.fireT = (wp.auto ? .45 : .8) + rand() * .5; fire({ x: p.x, y: p.y, ped: p, cop: true }, p.armed, p.a + (rand() - .5) * .25); }
+          if (p.fireT <= 0) { const wp = D.weapons[p.armed]; p.fireT = (wp.auto ? .7 : 1.1) + rand() * .9; fire({ x: p.x, y: p.y, ped: p, cop: true }, p.armed, p.a + (rand() - .5) * (.3 + d / 900)); }
         } else {
           moveTo(p, plTarget.x, plTarget.y, lvl === 1 ? 110 : 95, dt);
           p.running = true;
@@ -533,7 +550,7 @@ const Ent = (() => {
     const n = wp.pellets || 1;
     for (let k = 0; k < n; k++) {
       const a = ang + (rand() - .5) * 2 * (wp.spread || 0) * (shooter.player && shooter.moving ? 1.4 : 1);
-      ray(shooter, sx, sy, a, wp.range, wp.dmg * (shooter.cop ? .55 : 1));
+      ray(shooter, sx, sy, a, wp.range, wp.dmg * (shooter.cop ? .38 : 1));
     }
   }
   function ray(shooter, x, y, a, range, dmg) {
@@ -715,7 +732,8 @@ const Ent = (() => {
       const v = vehicles[k], d = hyp(v.x - px, v.y - py);
       if (v.driver === "player" || v.persistent || (v.ai && v.ai.kind === "racer")) continue;
       const far = v.parkedId ? viewR + 500 : v.ai && v.ai.kind === "cop" ? viewR + 1100 : viewR + 420;
-      if (d > far) { vehicles.splice(k, 1); if (v.parkedId) spawnedParked.delete(v.parkedId); }
+      const hopeless = v.ai && v.ai.kind === "traffic" && (v.ai.idle || 0) > 14 && d > viewR * .85;
+      if (d > far || hopeless) { vehicles.splice(k, 1); if (v.parkedId) spawnedParked.delete(v.parkedId); }
     }
     for (let k = peds.length - 1; k >= 0; k--) {
       const p = peds[k], d = hyp(p.x - px, p.y - py);

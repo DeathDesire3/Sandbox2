@@ -908,7 +908,7 @@ const Game = (() => {
   }
 
   // ---------------------------------------------------------------- map
-  function waypoint(pt) { S.way = pt ? { x: pt.x, y: pt.y, name: pt.name || "Waypoint" } : null; S.gpsKey = ""; if (pt) notice("Waypoint set · " + S.way.name); setMode("play"); }
+  function waypoint(pt) { S.way = pt ? { x: pt.x, y: pt.y, name: pt.name || "Waypoint" } : null; S.gps = null; if (pt) notice("Waypoint set · " + S.way.name); setMode("play"); }
   function travel(v) {
     if (race || p.dead || !v) return;
     if (wanted.level) { notice("Can't fast travel with the cops on you"); return; }
@@ -939,14 +939,21 @@ const Game = (() => {
     else if (S.delivery) tgt = W.byId[S.delivery.dest];
     else tgt = S.way;
     if (!tgt) { S.gps = null; return null; }
-    const a = W.nearestNode(b.x, b.y, 3), z = W.nearestNode(tgt.x, tgt.y, 4);
-    const key = a && z ? a.join() + ">" + z.join() : "";
-    if (key && (key !== S.gpsKey || S.elapsed - S.gpsT > 6)) {
-      S.gpsKey = key; S.gpsT = S.elapsed;
-      const path = W.findPath(a, z, 60000);
+    const tkey = Math.round(tgt.x / 40) + "," + Math.round(tgt.y / 40);
+    let off = true;
+    if (S.gps && S.gpsTarget === tkey) { // still near the planned route?
+      let best = Infinity, k0 = 1;
+      for (let k = 1; k < Math.min(S.gps.length, 40); k++) { const d = hyp(S.gps[k].x - b.x, S.gps[k].y - b.y); if (d < best) { best = d; k0 = k; } }
+      off = best > 420;
+      if (k0 > 1 && best < 200) S.gps.splice(1, k0 - 1);
+    }
+    if (!S.gps || S.gpsTarget !== tkey || (off && S.elapsed - S.gpsT > 2.5)) {
+      const a = W.nearestNode(b.x, b.y, 3), z = W.nearestNode(tgt.x, tgt.y, 4);
+      S.gpsT = S.elapsed; S.gpsTarget = tkey;
+      const path = a && z ? W.findPath(a, z, 80000) : null;
       S.gps = path ? [{ x: b.x, y: b.y }, ...path.map(([i, j]) => ({ x: i * B, y: j * B })), { x: tgt.x, y: tgt.y }] : [{ x: b.x, y: b.y }, { x: tgt.x, y: tgt.y }];
     }
-    if (S.gps) S.gps[0] = { x: b.x, y: b.y };
+    S.gps[0] = { x: b.x, y: b.y };
     return { target: tgt, path: S.gps };
   }
 

@@ -108,20 +108,22 @@ body.touch #speedo { display: none !important; }
 #stickZone { position: absolute; left: 0; bottom: 0; width: 46%; height: 55%; pointer-events: auto; }
 #stickBase { position: absolute; left: max(36px, env(safe-area-inset-left)); bottom: max(36px, env(safe-area-inset-bottom)); width: 132px; height: 132px; border-radius: 50%; background: #f6ebd114; border: 2px solid #f6ebd140; }
 #stickKnob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px; border-radius: 50%; background: #f6ebd155; border: 2px solid #f6ebd1aa; }
-#pads { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(3, 64px); grid-auto-rows: 64px; gap: 10px; pointer-events: none; direction: rtl; }
-.pad { pointer-events: auto; direction: ltr; border-radius: 50%; border: 2px solid #f6ebd166; background: #1d2621aa; font: 800 12px var(--mono); letter-spacing: .5px; color: var(--cream); touch-action: none; }
+#pads { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); width: 212px; display: flex; flex-direction: row-reverse; flex-wrap: wrap-reverse; gap: 10px; pointer-events: none; }
+#pads .pad { width: 64px; height: 64px; }
+.pad { pointer-events: auto; border-radius: 50%; border: 2px solid #f6ebd166; background: #1d2621aa; font: 800 12px var(--mono); letter-spacing: .5px; color: var(--cream); touch-action: none; }
 .pad.big { background: #8a3a2eaa; border-color: #ffb09a; }
 .pad[data-hold="gas"].big { background: #2f6a3aaa; border-color: #9fe0a0; }
 .pad.small { font-size: 10px; }
 .pad.on { background: #f6ebd155; }
 body.driving .foot-only, body:not(.driving) .car-only { display: none; }
 body.driving:not(.drivegun) #tFire { display: none; }
-body.touch #radarBox { left: auto; right: max(12px, env(safe-area-inset-right)); bottom: auto; top: 126px; width: 120px; height: 120px; }
-body.touch #areaName { bottom: auto; top: 260px; }
+body.touch #radarBox { left: max(12px, env(safe-area-inset-left)); bottom: auto; top: calc(max(10px, env(safe-area-inset-top)) + 50px); width: 116px; height: 116px; }
+body.touch #areaName { bottom: auto; top: 190px; }
 body.touch #areaName span { font-size: 26px; }
-body.touch #vehName { bottom: auto; top: 300px; font-size: 20px; }
-body.touch #prompt { bottom: auto; top: 64px; font-size: 13px; }
-body.touch #toast { top: 110px; }
+body.touch #vehName { bottom: auto; top: 250px; font-size: 20px; }
+body.touch #prompt { bottom: 250px; font-size: 13px; }
+body.touch #toast { top: auto; bottom: 310px; }
+body.touch #hudTop .hudRow { flex-direction: column-reverse; align-items: flex-end; gap: 6px; }
 @media (max-width: 640px) {
   #money { font-size: 21px; }
   .bar { width: 110px; height: 7px; }
@@ -130,7 +132,8 @@ body.touch #toast { top: 110px; }
   #weaponBox { width: 58px; height: 46px; }
   #weaponIcon { width: 54px; height: 34px; }
   #stars { font-size: 15px; }
-  #pads { grid-template-columns: repeat(3, 56px); grid-auto-rows: 56px; gap: 8px; }
+  #pads { width: 184px; gap: 8px; }
+  #pads .pad { width: 56px; height: 56px; }
   #stickBase { width: 116px; height: 116px; }
   #raceHud { top: 58px; font-size: 12px; gap: 9px; }
   #raceHud .pos { font-size: 22px; }
@@ -209,10 +212,35 @@ body.touch #toast { top: 110px; }
 
 @media (max-width: 760px) {
   .split, .atlas { grid-template-columns: 1fr; }
-  .preview { min-height: 180px; }
+  .preview { min-height: 150px; }
+  .preview #doll { height: 170px; width: auto; }
   .destlist { max-height: 30vh; }
   #atlas { height: 46vh; }
   .grid2 { grid-template-columns: 1fr; }
   .sheet { padding: 14px; }
   .sheet h2 { font-size: 24px; }
+}
+
+/* short landscape phones */
+@media (max-height: 500px) {
+  body.touch #hudTop .hudRow { flex-direction: row; align-items: flex-start; }
+  body.touch #radarBox { width: 100px; height: 100px; }
+  body.touch #areaName { top: 56px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); text-align: center; }
+  body.touch #areaName span { font-size: 22px; }
+  body.touch #vehName { top: 112px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); font-size: 17px; }
+  body.touch #toast { top: 146px; bottom: auto; }
+  body.touch #prompt { bottom: auto; top: 182px; }
+  body.touch #pads { width: 184px; gap: 8px; }
+  body.touch #pads .pad { width: 56px; height: 56px; }
+  body.touch #stickBase { width: 112px; height: 112px; left: max(24px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); }
+  #money { font-size: 21px; }
+  .bar { width: 110px; height: 7px; }
+  .vitals { min-width: 110px; }
+  #clock { font-size: 16px; }
+  #weaponBox { width: 58px; height: 46px; }
+  #weaponIcon { width: 54px; height: 34px; }
+  #stars { font-size: 15px; }
+  #bigMsg { top: 28%; }
+  .sheet { padding: 12px 14px; }
+  #atlas { height: 54vh; }
 }
