@@ -1,49 +1,191 @@
-# Sundown County
+# Sundown County — Design v2
 
-## Game direction
+An original, top-down, single-player open-world sandbox in the spirit of the classic crime-sandbox games. No story and no mission chain. You spawn outside a motel with some cash and a car, and everything is optional: drive, race, shoot, get chased, shop, buy cars and houses, explore the forest and desert.
 
-Build an original top-down, single-player browser sandbox. The player starts on a downtown sidewalk beside a free coupe with cash in their pocket. Walking, taking a car, buying clothes, racing and exploring are all available from the start. No storyline or mandatory mission chain. Use original names, graphics and routes.
+All names, art and routes are original. Everything is generated in code: no asset downloads and no build step. Open `index.html`, or serve the folder, and play.
 
-## World contract
+---
 
-The county is 192 × 144 blocks. At 320 world units per block it extends 61,440 × 46,080 units. Central urban streets occupy a continuous rectangle 110 blocks wide and 84 blocks deep. The northwest and western hinterland is forest; the east and southeast open into desert. Paved corridors connect all three regions. At a coupe's target top speed of about 400 units per second, crossing the entire county takes over two and a half minutes even on a straight road. A world map with named destinations makes that distance optional.
+## 1. Review of the v1 build (Codex)
 
-Generate blocks deterministically from their coordinates. Stream only the camera neighborhood. Derive roads, building collisions and the atlas from the same world definitions. Vary roof plans, sidewalks, parking, trees, scrub and district colors. Give the downtown starting block a recognizable motor court and visible car.
+**Keep**
+- Deterministic, streamed block world. Cached 320×320 tiles. Pure-JS modules with no build.
+- The faded pixel-art palette: warm concrete, palms, turquoise pools and readable shop signs.
+- Headless simulation that runs in Node for tests. Local saves with recoverable failures.
+- County map with waypoints and fast travel. The time-trial and freight concepts.
 
-## Playable systems
+**Problems this version fixes**
+| Area | v1 | v2 target |
+| --- | --- | --- |
+| City layout | Every block is the same size on a perfect grid, with about 8 repeated block templates | Avenues and streets, 2×2 superblocks, downtown towers, a river with bridges, a beach and ocean, districts with their own look |
+| Traffic | Ghost cars computed from a formula. They pass through each other and you, and never stop | Physical cars that follow lanes, stop at traffic lights and behind other cars, turn at junctions, crash and can be carjacked |
+| Pedestrians | Fixed back-and-forth tracks | Walk the sidewalks, cross at crosswalks, flee gunfire, can be hit, drop cash, some fight back |
+| Guns | One "sidearm" whose bullets hit nothing. The range is a button-clicking minigame | 7 weapons with ammo, hitscan bullets, tracers, explosives, melee, aiming, drive-by |
+| Police | 1 star max. One car that fines you $90 on touch | 5-star wanted level. Patrol cars that chase and ram, cops on foot who arrest or shoot, helicopter at 4★+, BUSTED / WASTED |
+| Vehicles | 3 models, no damage | 14 models (compact to semi truck, bike, bus, police). Drift handling, damage, smoke, fire, explosions |
+| Shops | 3 shirts, 2 accessories, 6 paint colours, dealer replaces your only car | Outfit slots (hat, glasses, top, pants, shoes, extra) with a live preview. Paint, two-tone liveries and neon. Respray clears your wanted level. 3 dealers, an owned-car garage, buyable properties |
+| Races | 4-gate squares, ghost pace car, camera nudge as "cutscene" | Race circles with a letterbox flyover cutscene, title card and start-light countdown. 3 AI rivals, positions, laps. 9 routes in the city, forest, desert and airport |
+| Presentation | Header bar eats the screen. Square radar. No day/night or sound | Fullscreen view, speed-based zoom, circular radar with GPS line, day/night lighting with headlights and street lamps, synthesized sound, touch joystick |
 
-- Walk, sprint, enter or leave nearby cars and drive with arcade steering, braking, reverse and handbrake. Include street traffic and pedestrians.
-- Show HP, cash, a local minimap, current district and contextual controls. Crashes can cost HP. Recover at a clinic after a knockout.
-- Let the player enter marked circles to trigger optional checkpoint time trials. Preview the route with a short camera sequence, count down, guide the driver to the next gate and pay out on a successful finish. Provide a loaner when starting on foot.
-- Place a clothing and accessory shop, an arcade gun store with a target activity, a respray bay and a car dealer in the world. Preview or choose products, charge only on successful purchases, and show changes on the character or vehicle.
-- Make the map navigable. Mark venues and race starts, support setting a waypoint, and let the player travel directly to named places when free roaming.
-- Save money, outfit, equipment, personal vehicle, position and race records locally. Treat browser storage failures as recoverable.
+---
 
-## Presentation and controls
+## 2. World
 
-Use a directly playable canvas view, sun-faded concrete, warm sand, turquoise glass, roadside lettering and crisp shadows. The interface should feel like a county road atlas with rust-red accents, readable signs and a live district map. Support desktop keyboard controls and touch. Use generated geometry so the game runs without an asset download or build step.
+**Scale.** 256 × 192 blocks of 320 units = **81,920 × 61,440 units**. The city alone is **120 × 128 blocks** (15,360 blocks), bigger than the whole v1 city. At a supercar's top speed (~520 u/s) a straight west-to-east crossing takes about 2½ minutes. The map's fast travel keeps the size optional.
 
-## Implementation order
+```
+ col: 0        70                        ~152       190       256
+row 0 ┌────────────── PINEWOOD FOREST ──────┊─────┐ REDROCK DESERT ─┐
+      │   lake ◯                            ┊river│        ✈ airport │
+   40 │          ┌──────── PALM CITY ───────┊─────┐                  │
+      │ Pinecrest│ North Terrace            ┊     │                  │
+      │  (town)  │ Old West │ Midtown│Downtown┊ East│     Dustwater    │
+      │          │   End    │ Palm District  ┊Foundry      (town)    │
+  168 │          └─ Southbank ── Ocean Drive ┊─────┘                  │
+      │~~~~~~~~~~~~~~~~~~~ beach / pier ~~~~~┊~~~~~~~~~~~~~~~~~~~~~~~~│
+  192 └───────────────────────── OCEAN ─────────────────────────────┘
+```
 
-1. Commit this design to the repository before writing game code.
-2. Build the shared world model, named destinations, race routes and road-facing services.
-3. Implement rendering, traversal, vehicle interactions, shops, progression, races and saves.
-4. Test a fresh start, world scale and connectivity, race transitions, purchases and save reloads. Document launch commands, controls and the next extension points.
+**Regions** (block coordinates, `World.region(i, j)`):
+- **City** `x 70–190, y 40–168`. Districts: North Terrace (villas, gardens), Old West End (shops, row houses), Midtown (apartments), Downtown (towers, plazas), Palm District (motels, start area), East Foundry (industry, docks, east of the river) and Southbank (resort strip on the beach).
+- **Towns.** Pinecrest (forest, `14–24 × 60–70`) and Dustwater (desert, `208–218 × 92–102`), each with services.
+- **Airport** `198–230 × 40–56`. Open tarmac with runways and hangars, plus a drag strip.
+- **Forest** to the west and north, with a lake. **Desert** to the east and south-east, with mesas and stunt ramps. The boundary is a wavy diagonal.
+- **Water.** A river runs north to south through the forest and the east side of the city into the ocean. Its smooth centre is `riverX(y)`. The ocean fills the south edge, with a beach band above it. Water blocks movement; cars that are pushed into it sink and are wrecked.
 
-## Future work
+**Roads** are axis-aligned lines on block boundaries, so every road node is a block corner `(i, j)`.
+- `vroad(i, j)` is the vertical segment on `x = i·B` from node `(i, j)` to `(i, j+1)`. `hroad(i, j)` is the horizontal segment on `y = j·B` from `(i, j)` to `(i+1, j)`. Each returns its road class: 0 none, 1 street (2 lanes, half-width 30), 2 avenue or highway (4 lanes, half-width 46).
+- City avenues run every 8 blocks and streets everywhere else, except inside merged 2×2 superblocks. Rural roads run every 16 blocks, and every 32nd line is a 4-lane highway. Highways cross the river on bridges. Smaller roads end at the bank.
+- Segments that touch the ocean or the lake are removed. Results are memoized in typed arrays.
 
-Expand vehicle handling classes, add more authored landmarks between towns, optional delivery jobs, rival racers and garages for multiple owned cars. Keep activities independent so players can ignore any of them.
+**Lots.** Each block belongs to a lot: 1×1, or a 2×2 superblock in the city. A lot is generated once from its coordinates and district. It holds buildings, props such as trees, lamps, benches and pools, ground patches, parked cars, and light sources, all in world coordinates. Tiles draw every lot item that overlaps them, so big lots render seamlessly. Collision uses the same lot data.
 
-## Playable milestone
+**Venues** (`World.places`) are fixed lots with a service, a sign and a marker on the sidewalk side. See §4.
 
-The first build includes all three regions, five city districts, sixteen named destinations, three closed-course time trials, a ghost pace car, short and long courier jobs, traffic, pedestrians, a patrol, the clinic, gun store, target challenge, clothing shop, dealership and paint bay. The starter coupe parks outside Palm Motel. Races started on foot lend a car and return the player's personal vehicle to its parking place afterward.
+---
 
-The county's west-to-east span is about 2 minutes 32 seconds at the Comet GT's maximum speed before acceleration, turns or traffic. Most city blocks come from district-weighted layouts. Hand-placed destinations include Southbank Stadium, Starlite Drive-In, Terrace Gardens, East Foundry Yard, Pinewood Sawmill and Redrock Fuel.
+## 3. Simulation
 
-### Extension points
+Everything below runs headless in `game/sim.js` and `game/entities.js` and is testable in Node.
 
-- Add venues to the places array in game/world.js. Use a stable ID for saved jobs and race records. The atlas and local radar read the same array.
-- Race gates are ordered world positions. Keep them on connected roads and end away from the entry circle. The tests drive every shipped route using accelerator, brake and steering inputs.
-- Add shop inventory and payouts in game/sim.js. New cosmetic or vehicle options also need a visible representation in game/art.js.
-- A save currently stores one active personal car. A persistent multi-car garage needs a save migration and a vehicle selection screen.
-- The next gameplay milestone is rival drivers with distinct cornering and passing behavior. The current pace car follows the route at fixed speed.
+### Vehicles
+- Arcade physics. Velocity is split into forward and lateral parts. Grip reduces lateral velocity, and the handbrake lowers grip so the car drifts. Steering scales with speed.
+- Cars collide with each other as two circles along the body and push each other by mass. Building contacts slide and bounce.
+- Health per model. Below 35% the car smokes. At 0 it catches fire and explodes after about 4 s (90-unit blast that chains to other cars). The wreck stays.
+- Ramps launch cars into the air. While airborne the car only follows gravity, and its shadow separates.
+
+### Traffic AI
+- Traffic spawns on road segments 700–1100 units from the player and despawns beyond 1500.
+- A car drives a lane polyline using pure pursuit. At each node it picks a random exit, only U-turning at a dead end, and turns along entry and exit points.
+- It stops for red lights at city intersections with 3+ branches. Lights are a cycle per node, offset by a hash, and are drawn as poles.
+- It brakes for cars, peds and the player ahead, and honks when blocked.
+- A hard hit or gunfire makes the driver panic and floor it, or bail out. An unstuck timer despawns stuck cars when they're off-screen.
+
+### Pedestrians
+- Peds walk between sidewalk corner points around each node and cross at crosswalks. They flee from gunfire and explosions, can be run over or shot, and drop cash.
+- 25% are "tough" and punch back. Beach peds wander on the sand.
+
+### Combat
+| Weapon | Slot | Notes |
+| --- | --- | --- |
+| Fists | 1 | Always owned. Melee with knockback |
+| Kestrel 9 pistol | 2 | Accurate semi-auto |
+| Viper SMG | 3 | Fast and sprayy. Also used for drive-bys |
+| Ranchhand shotgun | 4 | 8 pellets, short range |
+| Longhorn rifle | 5 | Long range, full-auto |
+| Thunder RPG | 6 | Explosive rocket projectile |
+| Grenades | 7 | Thrown, 2 s fuse |
+
+- Bullets are hitscan. A ray stops at buildings and hits the nearest ped or vehicle. Tracers and muzzle flash are effects only.
+- Mouse aims on foot. With the keyboard only, J fires with a soft lock-on. Touch auto-aims at the nearest target in front.
+- Body armor absorbs damage first.
+
+### Wanted level (0–5★)
+- Crimes add heat: shooting near people, hitting or killing peds, carjacking in view of a cop, hurting cops, destroying cars and robbing stores. Heat thresholds map to stars.
+- Cop cars spawn by star count (2/4/6/8/10). They chase on roads and ram from 2★. Officers get out to arrest you at 1★ and shoot from 2★. A helicopter with a searchlight joins at 4★.
+- Stay out of sight for `8 + 4×stars` seconds and the stars drop one at a time while they flash. A respray clears them instantly.
+- **BUSTED:** a cop holds you while you're slow or on foot. Fine of $250 per star, respawn at Central Precinct.
+- **WASTED:** HP reaches 0. $100 hospital fee, respawn at the nearest hospital.
+
+### Time and lighting
+The game clock runs 1 real second = 1 game minute. Night falls from 19:30 to 06:00. Street lamps, venue signs, headlights, tail lights, neon underglow and the police searchlight light up the darkness overlay.
+
+---
+
+## 4. Activities and venues
+
+| Venue | Where | What |
+| --- | --- | --- |
+| Palm Motel | Palm District | Start safehouse: save, garage |
+| Thread Supply / Maison Vale | Palm / Downtown | Budget and luxury clothes: hat, glasses, top, pants, shoes, extra. Preview, owned items are free to re-wear |
+| Tin Can Arms / Harbor Arms / Desert Arms | Palm / East Foundry / Dustwater | Weapons, ammo, armor. Tin Can also runs the target range |
+| Sunset Customs + 3 more spray shops | Palm, East Foundry, Pinecrest, Dustwater | Drive in, the door-close cutscene plays, the car is repaired and your wanted level cleared. Primary/secondary colour, livery (stripes, two-tone, flames, checker), neon |
+| Vista Motors / Apex Autohaus / Dustwater Trucks | Palm / North Terrace / Dustwater | Buy cars. A purchase joins your garage and is delivered to the lot with a reveal cam |
+| Properties | Downtown Loft, Terrace Villa, Beach House, Forest Cabin, Desert Ranch | Buyable safehouses: respawn point, save, garage |
+| St. Clare Hospital, Pinecrest and Dustwater clinics | — | Heal, respawn after WASTED |
+| Central Precinct | Downtown | Respawn after BUSTED |
+| Corner Marts and taco stands | Around the city and towns | Snacks heal. Aim a gun at the cashier to rob the register (+2★) |
+| County Dispatch | East Foundry | Freight runs, from short city hops to cross-county hauls |
+| Taxi jobs | Any taxi | Press **T** in a taxi to go on duty. Pick up fares, beat the timer |
+| Races | 9 circles | Stop in the checkered circle to start the cutscene and countdown, then race 3 rivals. Prize by place, best times saved |
+| Stunt jumps | Ramps in the desert, airport and docks | Slow-motion airtime, cash bonus the first time |
+| Hidden packages | 50 across the county | $250 each, and a reward for all 50 |
+| Cheats | Type during play | Listed in the Field guide |
+
+**Races:** Palm Strip Sprint, Downtown Circuit (2 laps), River Run (bridges), Ocean Drive Dash, Terrace Loop, Pinewood Run, Redrock Rally, Airport Drag and the Sundown Grand Tour (cross-county). Routes are built at load time by an A* search on the road graph with a turn penalty, from a list of via-nodes, so they always follow real roads.
+
+---
+
+## 5. Controls
+
+| Keyboard / mouse | Action |
+| --- | --- |
+| WASD / arrows | Walk, or drive (W gas, S brake/reverse, A/D steer) |
+| Shift | Sprint on foot |
+| Space | Handbrake |
+| F | Enter or exit a vehicle. Carjack an occupied one |
+| E | Use a shop, property or race, or rob a store |
+| Mouse + left click, or J | Aim and fire. Drive-by while in a car |
+| Q / wheel / 1–7 | Change weapon |
+| G | Throw grenade (when owned) |
+| H | Horn. In a police car: siren |
+| T | Taxi duty (in a taxi) |
+| M | Map. Tap a destination for a GPS route |
+| C | Camera zoom |
+| Esc / P | Pause |
+
+**Touch:** a left virtual joystick (steer and throttle when driving), plus buttons for Car, Use, Fire, Weapon, Run/Handbrake and Map. Fire auto-aims.
+
+---
+
+## 6. Code layout
+
+| File | Responsibility |
+| --- | --- |
+| `game/world.js` | Dimensions, regions, water, road graph and classes, lots, venues, race definitions, A* routing |
+| `game/data.js` | Vehicle models, weapons, clothing, paints and liveries, shop catalogs, properties, cheats |
+| `game/entities.js` | Vehicle physics, traffic AI, pedestrians, police, damage, explosions, projectiles |
+| `game/sim.js` | Player, input mapping, combat, wanted level, shops, garage, races, jobs, pickups, saves, the main `tick` |
+| `game/audio.js` | WebAudio synth: engine, guns, explosions, siren, UI blips |
+| `game/art.js` | Cached tile renderer plus sprites for cars, people, props and effects |
+| `game/scene.js` | Camera, world draw, lighting pass, radar, atlas |
+| `game/ui.js` | HUD, menus, shop previews, input binding, touch controls, game loop |
+| `tests/sandbox.test.cjs` | Node tests: world invariants, routes, driving, shops, saves, races, wanted |
+
+**Conventions for extending**
+- New venue: add it to `places` in `world.js` with a stable `id` and `service`. Inventory goes in `data.js`. Saves key everything by `id`.
+- New vehicle: add it to `Data.vehicles` with physical stats, then a body style in `Art.car`.
+- New race: add it to `races` with via-nodes. A test checks that every route resolves on the road graph and that an AI driver can finish it.
+- Keep `sim.js` and `entities.js` free of DOM access so tests can run them.
+- The save is versioned (`v: 2`). Bump it and migrate when the shape changes.
+
+---
+
+## 7. Roadmap after v2
+
+1. Interiors: walk into shops and the safehouse.
+2. Gang territories with turf wars in East Foundry and the West End.
+3. Boats on the river and ocean, and a plane at the airport.
+4. More side jobs: paramedic, firefighter, vigilante, ambulance and fire trucks.
+5. A radio with procedural stations.
+6. Weather: rain in the city and forest, sandstorms in the desert.
