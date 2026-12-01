@@ -1,25 +1,73 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#202922"><title>Sundown County · Free roam</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1d2621">
+<title>Sundown County · Free roam</title>
 <link rel="stylesheet" href="game/style.css">
 </head>
 <body>
-<header class="bar">
-  <div class="brand"><svg class="sun" viewBox="0 0 50 40" aria-hidden="true"><defs><clipPath id="disc"><circle cx="25" cy="21" r="18"/></clipPath></defs><g clip-path="url(#disc)" fill="currentColor"><path d="M0 0h50v16H0zM0 18h50v4H0zM0 24h50v3H0zM0 29h50v2H0zM0 33h50v2H0zM0 37h50v2H0z"/></g><path d="m2 34 13-11 7 4 9-10 17 17Z" fill="#222b26"/><path d="m3 35 12-9 7 4 9-10 15 14" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Sundown <em>County</em></span></div>
-  <nav aria-label="Game views"><button data-view="play" class="active"><i data-icon="drive"></i><span>Free roam</span></button><button data-view="map"><i data-icon="map"></i><span>County map</span></button><button data-view="guide"><i data-icon="book"></i><span>Field guide</span></button></nav>
-  <div class="head-actions"><button id="sound" class="iconbtn" aria-label="Turn sound on" title="Toggle sound"><i data-icon="mute"></i></button><button id="pause" class="iconbtn" aria-label="Pause game" title="Pause (Esc)"><i data-icon="pause"></i></button></div>
-</header>
 <main id="stage">
-  <canvas id="world" aria-label="Playable top-down open world"></canvas>
-  <div class="hud" id="district"><div class="eyebrow"><b class="dot"></b> <span id="region">SUNDOWN COUNTY</span></div><h1 id="districtName">Palm District</h1><div id="districtSub"><i data-icon="pin"></i><span id="street">Palm Boulevard</span></div></div>
-  <div class="hud stats"><div class="funds"><span class="cashIcon"><i data-icon="cash"></i></span><strong id="money">$1,250</strong></div><div class="health"><i data-icon="health"></i><div class="hpTrack"><div id="hpbar"></div></div><b id="hp">100</b></div><div class="heatrow"><span id="stars">☆☆☆</span><span id="clock">16:40</span></div></div>
-  <button id="radarBox" aria-label="Open county map"><span class="radar-head"><span><b class="dot"></b> LOCAL RADAR</span><span>N ↑</span></span><canvas id="radar"></canvas><span class="radar-foot"><span><i data-icon="map"></i> County map</span><kbd>M</kbd></span></button>
-  <div id="context" class="hud"><div class="eyebrow" id="vehicleLabel">ON FOOT</div><div id="contextTitle">Free roam</div><div id="contextHint"></div></div>
-  <div id="guidance" hidden></div><div id="toast" role="status"></div><div id="cinema" hidden><small>COUNTY TIME TRIALS</small><strong></strong><span></span></div>
-  <div id="touch"><div class="dpad"><button data-key="arrowup" aria-label="Forward">▲</button><button data-key="arrowleft" aria-label="Left">◀</button><button data-key="arrowdown" aria-label="Back">▼</button><button data-key="arrowright" aria-label="Right">▶</button></div><div class="touch-actions"><button id="touchAct">Use</button><button id="touchCar">Car</button><button id="touchRun" data-key="shift">Run</button><button id="touchFire">Fire</button></div></div>
-  <section id="overlay" hidden aria-label="Game menu"></section><div id="flash"></div>
+  <canvas id="world" aria-label="Top-down open world"></canvas>
+  <div id="letterbox" aria-hidden="true"><i></i><i></i></div>
+  <div id="cinema" hidden><small></small><strong></strong><span></span></div>
+
+  <div id="hudTop" class="hud">
+    <div id="clock">16:40</div>
+    <div class="hudRow">
+      <div id="weaponBox" title="Weapon (Q / wheel)"><canvas id="weaponIcon" width="96" height="56"></canvas><b id="ammo"></b></div>
+      <div class="vitals">
+        <strong id="money">$0</strong>
+        <div class="bar hp"><i id="hpbar"></i></div>
+        <div class="bar ar"><i id="arbar"></i></div>
+        <div id="stars" aria-label="Wanted level"></div>
+      </div>
+    </div>
+  </div>
+
+  <button id="radarBox" aria-label="Open map"><canvas id="radar"></canvas></button>
+  <div id="prompt" class="hud" hidden></div>
+  <div id="raceHud" class="hud" hidden></div>
+  <div id="jobHud" class="hud" hidden></div>
+  <div id="speedo" class="hud" hidden><b>0</b><small>KM/H</small></div>
+  <div id="areaName" aria-live="polite"><small></small><span></span></div>
+  <div id="vehName"></div>
+  <div id="toast" role="status"></div>
+  <div id="bigMsg"><strong></strong><span></span></div>
+
+  <div id="corner">
+    <button id="btnMap" class="iconbtn" aria-label="Map (M)" title="Map (M)"><i data-icon="map"></i></button>
+    <button id="btnSound" class="iconbtn" aria-label="Turn sound on" title="Sound"><i data-icon="mute"></i></button>
+    <button id="btnPause" class="iconbtn" aria-label="Pause (Esc)" title="Pause (Esc)"><i data-icon="pause"></i></button>
+  </div>
+
+  <div id="touch" aria-hidden="true">
+    <div id="stickZone"><div id="stickBase"><div id="stickKnob"></div></div></div>
+    <div id="pads">
+      <button data-hold="brake" class="pad car-only">BRAKE</button>
+      <button data-hold="gas" class="pad car-only big">GAS</button>
+      <button id="tFire" class="pad big foot-or-gun">FIRE</button>
+      <button data-hold="hand" class="pad car-only">DRIFT</button>
+      <button data-hold="run" class="pad foot-only">RUN</button>
+      <button id="tCar" class="pad">CAR</button>
+      <button id="tUse" class="pad">USE</button>
+      <button id="tWeapon" class="pad small">WPN</button>
+      <button id="tHorn" class="pad small car-only">HORN</button>
+    </div>
+  </div>
+
+  <section id="overlay" hidden aria-label="Game menu"></section>
+  <div id="flash"></div>
+  <div id="boot"><div><strong>Sundown <em>County</em></strong><span>Paving the roads…</span></div></div>
 </main>
-<script src="game/world.js"></script><script src="game/art.js"></script><script src="game/sim.js"></script><script src="game/scene.js"></script><script src="game/ui.js"></script>
-</body></html>
+<script src="game/world.js"></script>
+<script src="game/data.js"></script>
+<script src="game/art.js"></script>
+<script src="game/entities.js"></script>
+<script src="game/sim.js"></script>
+<script src="game/audio.js"></script>
+<script src="game/scene.js"></script>
+<script src="game/ui.js"></script>
+</body>
+</html>

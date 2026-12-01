@@ -1,410 +1,554 @@
 "use strict";
 
+/* HUD, menus, input (keyboard, mouse, touch) and the main loop. */
 (() => {
-  const G = Game,
-    W = World,
-    $ = s => document.querySelector(s),
-    overlay = $("#overlay");
+  const G = Game, W = World, D = Data, A = Art, E = Ent, $ = s => document.querySelector(s);
+  const stage = $("#stage"), overlay = $("#overlay"), body = document.body;
+  const money = n => "$" + Math.floor(n).toLocaleString("en-US");
+  const hyp = Math.hypot;
   const paths = {
-    box: "M3 7l9-5 9 5v11l-9 5-9-5z M3 7l9 5 9-5 M12 12v11",
-    drive: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0 M3 11l7 2 2 7 2-7 7-2 M10 10h4",
     map: "M2 5l6-3 8 3 6-3v17l-6 3-8-3-6 3z M8 2v17 M16 5v17",
-    book: "M3 4q5-2 9 2 4-4 9-2v15q-5-2-9 2-4-4-9-2z M12 6v15",
     pause: "M8 5v14 M16 5v14",
     mute: "M3 9h4l5-4v14l-5-4H3z M16 9l5 6 M21 9l-5 6",
     sound: "M3 9h4l5-4v14l-5-4H3z M16 8q5 4 0 8 M19 5q8 7 0 14",
-    pin: "M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0z M10 10a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
-    cash: "M2 5h20v14H2z M5 9q2 0 2-2 M19 15q-2 0-2 2 M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
-    health: "M9 3h6v6h6v6h-6v6H9v-6H3V9h6z",
-    close: "M5 5l14 14 M19 5L5 19",
-    car: "M4 10l2-5h11l3 5 M2 11h20v7H2z M5 18v2 M19 18v2 M5 14h2 M17 14h2",
-    flag: "M4 21V3q5-3 9 0t8 0v10q-5 3-9 0t-8 0",
-    shirt: "M8 3q4 5 8 0l6 4-3 5-3-2v11H8V10l-3 2-3-5z",
-    bed: "M3 5v15 M3 16h19v4 M6 11V8h4v3z M11 14V8h8l2 5",
-    spray: "M7 9h10v12H7z M9 6h6v3 M10 3h5 M18 5l3-1 M19 8h3",
-    target: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0 M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0"
+    close: "M5 5l14 14 M19 5L5 19"
   };
   const icon = k => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="' + paths[k] + '"/></svg>';
   document.querySelectorAll("[data-icon]").forEach(v => v.innerHTML = icon(v.dataset.icon));
-  document.querySelectorAll("[data-view]").forEach(v => {
-    v.setAttribute("aria-label", v.textContent);
-    v.onclick = () => view(v.dataset.view);
-  });
-  const money = n => "$" + Math.floor(n).toLocaleString("en-US");
-  let audio = null,
-    sound = false,
-    shop = null,
-    result = null,
-    mapState = null,
-    rangeEnd = 0,
-    hits = 0,
-    toastTimer = 0;
-  function beep(freq = 440, duration = .09, type = "sine") {
-    if (!sound || !audio) return;
-    const t = audio.currentTime,
-      o = audio.createOscillator(),
-      gain = audio.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(freq, t);
-    gain.gain.setValueAtTime(.045, t);
-    gain.gain.exponentialRampToValueAtTime(.001, t + duration);
-    o.connect(gain);
-    gain.connect(audio.destination);
-    o.start(t);
-    o.stop(t + duration);
+  const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+
+  // ---------------------------------------------------------------- feedback
+  let toastT = 0, bigT = 0, areaT = 0, vehT = 0;
+  function toast(s) { const t = $("#toast"); t.textContent = s; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2600); }
+  function bigMsg(title, sub, kind, ms = 2600) {
+    const b = $("#bigMsg");
+    b.className = "on " + (kind || "");
+    b.querySelector("strong").textContent = title;
+    const s = b.querySelector("span"); s.textContent = sub || ""; s.hidden = !sub;
+    clearTimeout(bigT); bigT = setTimeout(() => b.classList.remove("on"), ms);
   }
-  $("#sound").onclick = async () => {
-    try {
-      if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
-      await audio.resume();
-      sound = !sound;
-      $("#sound").innerHTML = icon(sound ? "sound" : "mute");
-      $("#sound").setAttribute("aria-label", sound ? "Mute sound" : "Turn sound on");
-      beep();
-    } catch {
-      notice("Sound unavailable in this browser");
-    }
+  const ev = (n, f) => G.events.addEventListener(n, e => f(e.detail));
+  const distTo = o => { const b = G.p.car || G.p; return hyp(o.x - b.x, o.y - b.y); };
+  ev("notice", toast);
+  ev("big", d => { bigMsg(d.title, d.sub, d.kind, d.kind === "wasted" || d.kind === "busted" ? 3200 : 2600); if (d.kind !== "count") Sfx.big(); });
+  ev("hurt", () => { const f = $("#flash"); f.classList.remove("hit"); void f.offsetWidth; f.classList.add("hit"); Sfx.hurt(); });
+  ev("shot", d => Sfx.shot(D.weapons[d.wid]?.pitch || 1, distTo(d)));
+  ev("explosion", d => { Sfx.boom(distTo(d)); const dd = distTo(d); if (dd < 600) G.cam.shake = Math.max(G.cam.shake, 14 * (1 - dd / 600)); });
+  ev("crash", d => { if (distTo(d.v) < 500) Sfx.crash(d.power); });
+  ev("horn", v => { if (distTo(v) < 500) Sfx.horn(); });
+  ev("ping", () => Sfx.ping());
+  ev("punch", () => Sfx.punch());
+  ev("thud", () => Sfx.thud());
+  ev("pickup", () => Sfx.pickup());
+  ev("cash", () => { Sfx.cash(); flashMoney("flash"); });
+  ev("spend", () => { Sfx.cash(); flashMoney("loss"); });
+  ev("deny", () => Sfx.deny());
+  ev("count", n => { bigMsg(String(n), "", "count", 900); Sfx.count(n); });
+  ev("go", () => Sfx.count(0));
+  ev("enter", v => { const n = $("#vehName"); n.textContent = v.M.name; n.classList.add("on"); clearTimeout(vehT); vehT = setTimeout(() => n.classList.remove("on"), 2600); });
+  ev("wasted", () => stage.classList.add("dead"));
+  ev("busted", () => stage.classList.add("dead"));
+  ev("weapon", () => drawWeapon(true));
+  ev("wanted", lvl => { if (lvl) Sfx.tone(300 + lvl * 80, .25, "square", .05); });
+  ev("saved", () => Sfx.ping());
+  function flashMoney(cls) { const m = $("#money"); m.classList.remove("flash", "loss"); void m.offsetWidth; m.classList.add(cls); setTimeout(() => m.classList.remove(cls), 500); }
+
+  // ---------------------------------------------------------------- sound button
+  $("#btnSound").onclick = async () => {
+    const on = await Sfx.toggle();
+    $("#btnSound").innerHTML = icon(on ? "sound" : "mute");
+    $("#btnSound").setAttribute("aria-label", on ? "Mute" : "Turn sound on");
   };
-  function notice(s) {
-    const t = $("#toast");
-    t.textContent = s;
-    t.classList.add("on");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove("on"), 2300);
-  }
-  function view(mode) {
-    if (G.mode === "range" && mode !== "range") {
-      G.rangeReward(hits);
-      if (mode === "play") return;
-    }
-    if (mode === "map" && G.race) {
-      notice("Finish or abandon the time trial to open the map");
-      return;
-    }
-    if (mode === G.mode && mode !== "play") mode = "play";
-    G.setMode(mode);
-  }
+  $("#btnMap").onclick = () => view("map");
+  $("#btnPause").onclick = () => view(G.mode === "play" ? "pause" : "play");
   $("#radarBox").onclick = () => view("map");
-  $("#pause").onclick = () => view(G.mode === "play" ? "pause" : "play");
-  function frame(title, kicker, body, wide = false) {
-    overlay.innerHTML = '<article class="sheet' + (wide ? ' wide' : '') + '"><div class="sheet-head"><div><div class="overline">' + kicker + '</div><h2>' + title + '</h2></div><button class="iconbtn close" aria-label="Close">' + icon("close") + '</button></div>' + body + '</article>';
+  $("#weaponBox").onclick = () => G.cycleWeapon(1);
+
+  // ---------------------------------------------------------------- views & menus
+  let result = null, mapState = null, rangeEnd = 0, hits = 0;
+  function view(m) {
+    if (G.mode === "range" && m !== "range") { G.rangeReward(hits); return; }
+    if (G.mode === "shop" && m !== "shop") { G.closeShop(); if (m === "play") return; }
+    if (m === G.mode && m !== "play") m = "play";
+    if (G.p.dead && m !== "play") return;
+    G.setMode(m);
+  }
+  function frame(title, kicker, html, wide = false) {
+    overlay.innerHTML = '<article class="sheet' + (wide ? " wide" : "") + '"><div class="sheet-head"><div><div class="overline">' + esc(kicker) + '</div><h2>' + esc(title) + '</h2></div><button class="iconbtn close" aria-label="Close">' + icon("close") + "</button></div>" + html + "</article>";
     overlay.querySelector(".close").onclick = () => view("play");
-    overlay.querySelector(".close").focus({
-      preventScroll: true
-    });
+    return overlay.querySelector(".sheet");
   }
-  function shopMenu() {
-    if (!shop) return;
-    frame(shop.name, shop.kind.toUpperCase(), '<div class="shopCash"><span>AVAILABLE CASH</span><b>' + money(G.p.cash) + '</b></div><div class="rows" id="offers"></div>');
-    const list = $("#offers");
-    G.offers[shop.id].forEach(o => {
-      const b = document.createElement("button");
-      b.className = "offer";
-      const equipped = o.shirt === G.p.shirt || o.acc === G.p.acc || o.color === G.car.color || o.model === G.car.model || o.id === "blaster" && G.p.gun;
-      const price = o.reward ? "+" + money(o.reward) : equipped ? "Equipped" : G.p.owned.includes(o.id) ? "Wear" : o.price ? money(o.price) : "Free";
-      const sw = o.shirt || o.color;
-      b.innerHTML = (sw ? '<span class="swatch" style="background:' + sw + '"></span>' : icon(shop.icon)) + '<span>' + o.name + '</span><strong>' + price + '</strong>';
-      b.onclick = () => G.buy(shop.id, o.id);
-      list.appendChild(b);
-    });
+  const cashline = () => '<div class="cashline"><span>CASH</span><b>' + money(G.p.cash) + "</b></div>";
+  function menu(m) {
+    overlay.hidden = m === "play";
+    if (m === "play") { overlay.innerHTML = ""; mapState = null; document.activeElement?.blur?.(); return; }
+    if (m === "map") mapMenu();
+    else if (m === "pause") pauseMenu();
+    else if (m === "guide") guideMenu();
+    else if (m === "result") resultMenu();
+    else if (m === "range") rangeMenu();
   }
-  function mapMenu() {
-    mapState = {
-      selected: null,
-      cx: G.p.x,
-      cy: G.p.y,
-      units: 8
+  ev("mode", menu);
+  ev("result", r => { result = r; Sfx.count(r.won ? 0 : 1); });
+  ev("shop", v => shopMenu(v));
+  ev("purchase", () => { if (G.mode === "shop" && G.S.venue) shopMenu(G.S.venue, true); });
+
+  function pauseMenu() {
+    const S = G.S, st = S.stats;
+    const sheet = frame("Paused", "SUNDOWN COUNTY", '<div class="statsgrid">' +
+      [["Cash", money(G.p.cash)], ["Packages", S.packages.length + " / " + W.packages.length], ["Stunt jumps", S.jumps.length + " / " + W.STUNTS.length], ["Races won", st.races], ["Garage", S.garage.length + " cars"], ["Properties", S.props.length], ["Distance driven", (st.distance / 8000).toFixed(1) + " km"], ["Peds dropped", st.kills], ["Cops dropped", st.cops]].map(([k, v]) => "<div>" + k + "<b>" + v + "</b></div>").join("") +
+      '</div><div class="actions"><button class="btn primary" id="resume">Resume</button><button class="btn" id="openmap">Map</button><button class="btn" id="handbook">Field guide</button>' +
+      (G.race ? '<button class="btn danger" id="abandon">Abandon race</button>' : "") +
+      (S.delivery ? '<button class="btn" id="drop">Abandon delivery</button>' : "") +
+      (S.taxi ? '<button class="btn" id="offduty">End taxi shift</button>' : "") +
+      '<button class="btn" id="zoomBtn">Camera: ' + ["Normal", "Far", "Close"][zoomMode] + '</button><button class="btn danger" id="reset">New game</button></div>');
+    sheet.querySelector("#resume").onclick = () => view("play");
+    sheet.querySelector("#openmap").onclick = () => view("map");
+    sheet.querySelector("#handbook").onclick = () => view("guide");
+    sheet.querySelector("#zoomBtn").onclick = () => { cycleZoom(); pauseMenu(); };
+    if (G.race) sheet.querySelector("#abandon").onclick = () => { G.cancelRace(); view("play"); };
+    if (S.delivery) sheet.querySelector("#drop").onclick = () => { G.cancelDelivery(); view("play"); };
+    if (S.taxi) sheet.querySelector("#offduty").onclick = () => { G.toggleTaxi(); view("play"); };
+    let armed = false;
+    sheet.querySelector("#reset").onclick = e => {
+      if (!armed) { armed = true; e.target.textContent = "Tap again to wipe your save"; return; }
+      try { localStorage.removeItem("sundown-county.v2"); } catch { /* ignore */ }
+      location.reload();
     };
-    frame("County map", "SUNDOWN COUNTY ATLAS", '<div class="atlas"><div class="mapwrap"><canvas id="atlas" aria-label="County atlas. Select a destination or click a point to mark it."></canvas><div class="zoom"><button data-z="in" aria-label="Zoom in">+</button><button data-z="out" aria-label="Zoom out">−</button><button data-z="all">County</button><button data-z="me">Me</button></div></div><div><h3>Destinations</h3><div class="destinations"></div></div></div><div class="atlas-foot" id="mapdetail"></div><div class="actions"><button class="btn primary" id="mark">Set waypoint</button><button class="btn" id="go">Travel here</button></div>', true);
-    const ca = $("#atlas");
-    for (const v of W.places) {
-      const b = document.createElement("button");
-      b.className = "dest";
-      b.dataset.id = v.id;
-      b.innerHTML = icon(v.icon) + v.name;
-      b.onclick = () => {
-        mapState.selected = v;
-        mapState.cx = v.x;
-        mapState.cy = v.y;
-        mapState.units = 8;
-        paintMap();
-      };
-      $(".destinations").append(b);
-    }
-    function zoom(mode) {
-      const s = mapState;
-      if (mode === "all") {
-        s.cx = W.width / 2;
-        s.cy = W.height / 2;
-        s.units = Math.max(W.width / ca.clientWidth, W.height / ca.clientHeight) * 1.02;
-      } else if (mode === "me") {
-        s.cx = G.p.x;
-        s.cy = G.p.y;
-        s.units = 8;
-      } else s.units = W.clamp(s.units * (mode === "in" ? .55 : 1.85), 2, 700);
-      paintMap();
-    }
-    document.querySelectorAll("[data-z]").forEach(b => b.onclick = () => zoom(b.dataset.z));
-    let drag = null;
-    ca.onpointerdown = e => {
-      drag = {
-        x: e.clientX,
-        y: e.clientY,
-        cx: mapState.cx,
-        cy: mapState.cy
-      };
-      ca.setPointerCapture(e.pointerId);
-    };
-    ca.onpointermove = e => {
-      if (!drag) return;
-      mapState.cx = W.clamp(drag.cx - (e.clientX - drag.x) * mapState.units, 0, W.width);
-      mapState.cy = W.clamp(drag.cy - (e.clientY - drag.y) * mapState.units, 0, W.height);
-      paintMap();
-    };
-    ca.onpointerup = e => {
-      if (drag && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) {
-        const r = ca.getBoundingClientRect(),
-          s = mapState,
-          loc = {
-            x: W.clamp(s.cx + (e.clientX - r.left - r.width / 2) * s.units, 8, W.width - 8),
-            y: W.clamp(s.cy + (e.clientY - r.top - r.height / 2) * s.units, 8, W.height - 8),
-            name: "Custom waypoint"
-          };
-        const near = W.places.slice().sort((a, b) => W.distance(a, loc) - W.distance(b, loc))[0];
-        s.selected = W.distance(near, loc) < 9 * s.units ? near : loc;
-        paintMap();
-      }
-      drag = null;
-    };
-    ca.onpointercancel = () => drag = null;
-    ca.onwheel = e => {
-      e.preventDefault();
-      zoom(e.deltaY < 0 ? "in" : "out");
-    };
-    $("#mark").onclick = () => {
-      if (mapState.selected) G.waypoint(mapState.selected);
-    };
-    $("#go").onclick = () => G.travel(mapState.selected);
-    paintMap();
   }
-  function paintMap() {
-    const ca = $("#atlas");
-    if (!ca || !mapState) return;
-    ca.width = Math.max(1, ca.clientWidth);
-    ca.height = Math.max(1, ca.clientHeight);
-    const s = mapState,
-      v = s.selected;
-    Scene.map(ca.getContext("2d"), ca.width, ca.height, s.cx, s.cy, s.units, false, v);
-    document.querySelectorAll(".dest").forEach(b => b.classList.toggle("sel", b.dataset.id === v?.id));
-    $("#mapdetail").textContent = v ? v.name + " · " + W.district(v.x, v.y) + (v.prize ? " · " + money(v.prize) + " purse" : "") : "Choose a destination or mark a point on the map.";
-    $("#mark").disabled = !v;
-    $("#go").disabled = !v?.id;
+  function guideMenu() {
+    const keys = [["Walk / drive", "WASD · arrows"], ["Sprint", "Shift"], ["Handbrake / drift", "Space"], ["Enter, exit, carjack", "F"], ["Use shop · start race", "E"], ["Aim & fire", "Mouse · J"], ["Switch weapon", "Q · wheel · 1–7"], ["Throw grenade", "G"], ["Horn / siren", "H"], ["Taxi duty (in a cab)", "T"], ["Camera zoom", "C"], ["Map", "M"], ["Pause", "Esc · P"]];
+    const touch = [["Move / steer", "Left stick"], ["Gas · brake · drift", "Pedals (in car)"], ["Fire (auto-aims)", "FIRE"], ["Get in or out", "CAR"], ["Shops & races", "USE"], ["Switch weapon", "WPN or weapon icon"]];
+    frame("Field guide", "COUNTY HANDBOOK", '<p>No story, no rules — do what you want. Grab a car, follow the radar to a shop, or stop in a checkered circle to race. Cash comes from races, stunt jumps, taxi fares, freight runs, hidden packages and… less legal work.</p><div class="grid2"><div><h3>Keyboard & mouse</h3>' + keys.map(r => '<div class="guide-row"><span>' + r[0] + "</span><span>" + r[1] + "</span></div>").join("") + '</div><div><h3>Touch</h3>' + touch.map(r => '<div class="guide-row"><span>' + r[0] + "</span><span>" + r[1] + "</span></div>").join("") +
+      '<h3>Wanted level</h3><p>Shooting, hitting people, stealing cop cars and robbing stores add stars. Break line of sight to make them flash and drop, or drive into any spray shop for a fresh coat of paint.</p></div></div><h3>Cheats · type them while playing</h3>' + D.cheats.map(c => '<div class="guide-row"><span>' + c.desc + "</span><span>" + c.code + "</span></div>").join(""), true);
   }
-  function guide() {
-    const rows = [["Walk or drive", "W A S D / Arrows"], ["Sprint on foot", "Shift"], ["Handbrake", "Space"], ["Enter or leave a car", "F"], ["Use a shop or nearby car", "E"], ["Fire equipped sidearm", "Click / J"], ["County map", "M"], ["Pause or close menu", "Esc"]];
-    frame("Field guide", "COUNTY HANDBOOK", '<p>Take the coupe outside Palm Motel, explore a highway, or open the county map to visit a venue.</p>' + rows.map(r => '<div class="guide-row"><span>' + r[0] + '</span><span>' + r[1] + '</span></div>').join("") + '<p>Step or drive into a checkered circle to start a time trial. Chase the green pace car and finish before the clock runs out to earn the purse. County Dispatch also pays for cargo runs. Drive to the marked destination and slow down to unload. Cash, gear, your current car and best times save on this device.</p>');
+  function resultMenu() {
+    const r = result;
+    if (!r) { view("play"); return; }
+    const place = ["1st", "2nd", "3rd", "4th"][r.place - 1];
+    const sheet = frame(r.place === 1 ? "You won!" : "Finished " + place, r.rc.name.toUpperCase(), '<div class="statsgrid"><div>Place<b>' + place + "</b></div><div>Time<b>" + fmtTime(r.time) + "</b></div><div>Best<b>" + fmtTime(r.best) + "</b></div><div>Prize<b>" + money(r.prize) + "</b></div></div>" + (r.newBest ? "<p>New personal best!</p>" : "") + '<div class="actions"><button class="btn primary" id="cont">Back to free roam</button></div>');
+    sheet.querySelector("#cont").onclick = () => view("play");
   }
+  const fmtTime = s => Math.floor(s / 60) + ":" + (s % 60).toFixed(1).padStart(4, "0");
   function rangeMenu() {
     hits = 0;
     rangeEnd = performance.now() + 15000;
-    frame("Tin can challenge", "TIN CAN ARMS", '<div class="shopCash"><b id="hitcount">0 hits</b><span id="rangeTime">15s</span></div><div class="rangefield"><button class="target" aria-label="Shoot target"></button></div><p>Hit as many targets as you can in 15 seconds. Earn $12 per hit.</p>');
-    const b = $(".target"),
-      move = () => {
-        b.style.left = 10 + Math.random() * 80 + "%";
-        b.style.top = 14 + Math.random() * 72 + "%";
-      };
-    b.onclick = () => {
-      if (performance.now() >= rangeEnd) return;
-      hits++;
-      $("#hitcount").textContent = hits + " hits";
-      beep(600, .07);
-      move();
-    };
+    const sheet = frame("Target challenge", "TIN CAN ARMS", '<div class="cashline"><b id="hitcount">0 hits</b><span id="rangeTime">15s</span></div><div class="rangefield"><button class="target" aria-label="Shoot target"></button></div><p>Hit as many targets as you can in 15 seconds. $15 per hit.</p>');
+    const t = sheet.querySelector(".target");
+    const move = () => { t.style.left = 10 + Math.random() * 80 + "%"; t.style.top = 14 + Math.random() * 72 + "%"; };
+    t.onpointerdown = e => { e.preventDefault(); if (performance.now() >= rangeEnd) return; hits++; sheet.querySelector("#hitcount").textContent = hits + " hits"; Sfx.shot(1); move(); };
     move();
   }
-  function menu(m) {
-    overlay.hidden = m === "play";
-    $("#touch").style.visibility = m === "play" ? "" : "hidden";
-    document.querySelectorAll("[data-view]").forEach(b => {
-      b.classList.toggle("active", b.dataset.view === m);
-      b.setAttribute("aria-pressed", String(b.dataset.view === m));
+
+  // ---------------------------------------------------------------- shops
+  let shopState = {};
+  function shopMenu(v, refresh = false) {
+    if (!refresh || shopState.id !== v.id) shopState = { id: v.id };
+    const S = v.service;
+    if (S === "clothes") return clothesMenu(v);
+    if (S === "guns") return gunsMenu(v);
+    if (S === "spray") return sprayMenu(v);
+    if (S === "dealer") return dealerMenu(v);
+    if (S === "property" || S === "safehouse") return propertyMenu(v);
+    if (S === "hospital") return simpleMenu(v, [{ name: "Treatment", sub: "Restore full health", price: 60, act: () => G.heal() }]);
+    if (S === "food" || S === "mart") return foodMenu(v);
+    if (S === "police") return simpleMenu(v, [{ name: "Make a donation", sub: G.wanted.level ? "Clear your wanted level" : "You're not wanted right now", price: 1500 * Math.max(1, G.wanted.level), act: () => { if (!G.wanted.level) { toast("Nothing to settle"); return; } if (G.p.cash < 1500 * G.wanted.level) { toast("Not enough cash"); return; } G.p.cash -= 1500 * G.wanted.level; G.setWanted(0); toast("The paperwork got lost…"); shopMenu(v, true); } }]);
+    if (S === "dispatch") return dispatchMenu(v);
+    G.closeShop();
+  }
+  function rowsHTML(list) {
+    return '<div class="rows">' + list.map((o, k) => '<button class="offer' + (o.sel ? " sel" : "") + '" data-k="' + k + '"' + (o.disabled ? " disabled" : "") + ">" + (o.swatch ? '<span class="swatch" style="flex:none;background:' + o.swatch + '"></span>' : o.icon ? '<canvas width="40" height="26" data-ico="' + o.icon + '"></canvas>' : "") + "<span>" + esc(o.name) + (o.sub ? "<small>" + esc(o.sub) + "</small>" : "") + "</span><strong" + (o.ownedTag ? ' class="owned"' : "") + ">" + o.tag + "</strong></button>").join("") + "</div>";
+  }
+  function bindRows(sheet, list) {
+    sheet.querySelectorAll(".offer").forEach(b => b.onclick = () => { Sfx.click(); list[+b.dataset.k].act(); });
+    sheet.querySelectorAll("canvas[data-ico]").forEach(cv => { const c = cv.getContext("2d"); A.weaponIcon(c, cv.dataset.ico, 20, 13, .9); });
+  }
+  function simpleMenu(v, items) {
+    const list = items.map(o => ({ ...o, tag: o.price ? money(o.price) : "Free" }));
+    const sheet = frame(v.name, v.kind.toUpperCase(), cashline() + rowsHTML(list) + '<p>Health ' + Math.round(G.p.hp) + " · Armor " + Math.round(G.p.armor) + "</p>");
+    bindRows(sheet, list);
+  }
+  function foodMenu(v) {
+    const list = D.food.map(f => ({ name: f.name, sub: "+" + f.heal + " health", tag: money(f.price), act: () => G.eat(f.id) }));
+    const armed = G.canRob();
+    list.push({ name: "Rob the register", sub: armed ? "Point your " + D.weapons[G.p.cur].name + " at the cashier (+2★)" : "You'd need a gun in your hand", tag: "$$$", disabled: !armed, act: () => G.rob() });
+    const sheet = frame(v.name, v.kind.toUpperCase(), cashline() + rowsHTML(list) + "<p>Health " + Math.round(G.p.hp) + " / 100</p>");
+    bindRows(sheet, list);
+  }
+  function dispatchMenu(v) {
+    const list = G.FREIGHT.map(f => { const d = W.byId[f.id]; return { name: f.name, sub: (hyp(d.x - v.x, d.y - v.y) / 8000).toFixed(1) + " km · any vehicle", tag: "+" + money(f.reward), act: () => G.startDelivery(f.id) }; });
+    if (G.S.delivery) list.unshift({ name: "Abandon current delivery", sub: G.S.delivery.name, tag: "", act: () => { G.cancelDelivery(); shopMenu(v, true); } });
+    const sheet = frame(v.name, "FREIGHT JOBS", "<p>Pick a load, drive it to the drop-off and slow down to unload. Longer hauls pay more.</p>" + rowsHTML(list));
+    bindRows(sheet, list);
+  }
+  function clothesMenu(v) {
+    const st = shopState;
+    st.slot = st.slot || "top";
+    st.look = st.look || { ...G.p.look };
+    const items = D.clothes.filter(c => c.slot === st.slot && (!c.tier || c.tier === v.tier || G.p.wardrobe.includes(c.id)));
+    const sel = st.sel && D.clothesById[st.sel];
+    const list = items.map(c => {
+      const owned = G.p.wardrobe.includes(c.id) || c.price === 0, wearing = G.p.look[c.slot] === c.id;
+      return { name: c.name, sel: st.look[c.slot] === c.id, swatch: c.color || "transparent", tag: wearing ? "Wearing" : owned ? "Owned" : money(c.price), ownedTag: owned, act: () => { st.look[c.slot] = c.id; st.sel = c.id; clothesMenu(v); } };
     });
-    if (m === "play") {
-      overlay.innerHTML = "";
-      mapState = null;
-      document.activeElement?.blur();
+    const buyLabel = sel ? (G.p.look[sel.slot] === sel.id ? "Wearing" : G.p.wardrobe.includes(sel.id) || !sel.price ? "Wear it" : "Buy & wear · " + money(sel.price)) : "Pick something";
+    const sheet = frame(v.name, v.tier === "lux" ? "DESIGNER BOUTIQUE" : "CLOTHES & ACCESSORIES", cashline() + '<div class="split"><div class="preview"><canvas id="doll" width="200" height="300"></canvas><span class="tag">FITTING ROOM</span></div><div><div class="tabs">' + D.slots.map(s => '<button data-slot="' + s + '"' + (s === st.slot ? ' class="on"' : "") + ">" + D.slotNames[s] + "</button>").join("") + "</div>" + rowsHTML(list) + '<div class="actions"><button class="btn primary" id="buy"' + (sel && G.p.look[sel.slot] !== sel.id ? "" : " disabled") + ">" + buyLabel + '</button><button class="btn" id="revert">Reset preview</button></div></div></div>', true);
+    A.doll(sheet.querySelector("#doll").getContext("2d"), st.look, 200, 300);
+    sheet.querySelectorAll("[data-slot]").forEach(b => b.onclick = () => { st.slot = b.dataset.slot; st.sel = null; clothesMenu(v); });
+    bindRows(sheet, list);
+    sheet.querySelector("#buy").onclick = () => { if (sel && G.buyClothes(sel.id)) { st.look = { ...G.p.look }; st.sel = null; } };
+    sheet.querySelector("#revert").onclick = () => { st.look = { ...G.p.look }; st.sel = null; clothesMenu(v); };
+  }
+  function gunsMenu(v) {
+    const list = D.weaponOrder.filter(w => w !== "fist").map(w => {
+      const wp = D.weapons[w], own = G.owned(w);
+      return { name: wp.name, icon: w, sub: own ? "Ammo: " + G.p.weapons[w] + " · buy +" + wp.ammo.n : (wp.rocket ? "Rocket launcher" : wp.thrown ? "Throw with G" : "Damage " + wp.dmg * (wp.pellets || 1) + " · range " + Math.round(wp.range / 8) + " m" + (wp.auto ? " · full-auto" : "")), tag: own ? money(wp.ammo.price) : money(wp.price), act: () => G.buyWeapon(w) };
+    });
+    list.push({ name: "Body armor", sub: "Armor " + Math.round(G.p.armor) + " / 100", swatch: "#3a6fb0", tag: money(250), act: () => G.buyArmor() });
+    if (v.range) list.push({ name: "Target challenge", sub: "15 seconds · $15 per hit", swatch: "#c9493a", tag: "Play", ownedTag: true, act: () => G.setMode("range") });
+    const sheet = frame(v.name, "WEAPONS · AMMO · ARMOR", cashline() + rowsHTML(list) + "<p>Firing in public draws the police. Drive-bys work with the pistol and SMG.</p>");
+    bindRows(sheet, list);
+  }
+  function carPreview(cv, spec, t) {
+    const c = cv.getContext("2d"), w = cv.width, h = cv.height;
+    c.clearRect(0, 0, w, h);
+    const M = D.vehicles[spec.model];
+    const s = Math.min((w - 50) / M.len, (h - 40) / (M.wid * 1.7));
+    c.save(); c.translate(w / 2, h / 2); c.scale(s, s);
+    if (spec.neon) { c.globalAlpha = .6; A.ellipse(c, 0, 0, M.len * .75, M.wid, spec.neon); c.globalAlpha = 1; }
+    A.car(c, { ...spec, x: 0, y: 0, a: 0, hp: M.hp, maxHp: M.hp, driver: null }, t);
+    c.restore();
+  }
+  function sprayMenu(v) {
+    const car = G.p.car;
+    if (!car) { G.closeShop(); return; }
+    const st = shopState;
+    if (!st.opt) st.opt = { color: car.color, color2: car.color2 || "", livery: car.livery || "none", neon: car.neon || "" };
+    const o = st.opt, quote = G.sprayQuote(o);
+    const sw = (key, list, none) => '<div class="swatches">' + (none ? '<button class="swatch none' + (!o[key] ? " on" : "") + '" data-k="' + key + '" data-v="" aria-label="None"></button>' : "") + list.map(p => '<button class="swatch' + (o[key] === p.color ? " on" : "") + '" data-k="' + key + '" data-v="' + p.color + '" style="background:' + p.color + '" title="' + p.name + '" aria-label="' + p.name + '"></button>').join("") + "</div>";
+    const sheet = frame(v.name, "RESPRAY · REPAIR · MODS", cashline() + '<div class="split"><div class="preview"><canvas id="carPrev" width="240" height="160"></canvas><span class="tag">' + esc(car.M.name) + " · " + Math.round(car.hp / car.maxHp * 100) + '% condition</span></div><div>' +
+      '<div class="rows"><button class="offer" id="quick"><span>Quick respray<small>Random colour, full repair' + (G.wanted.level ? ", lose the cops" : "") + "</small></span><strong>" + money(D.sprayPrices.quick) + "</strong></button></div>" +
+      "<h3>Primary colour · " + money(D.sprayPrices.primary) + "</h3>" + sw("color", D.paints) +
+      "<h3>Secondary colour · " + money(D.sprayPrices.secondary) + "</h3>" + sw("color2", D.paints, true) +
+      '<h3>Livery</h3><div class="tabs">' + D.liveries.map(l => '<button data-liv="' + l.id + '"' + (o.livery === l.id ? ' class="on"' : "") + ">" + l.name + (l.price ? " · $" + l.price : "") + "</button>").join("") + "</div>" +
+      '<h3>Neon underglow</h3><div class="tabs">' + D.neons.map(n => '<button data-neon="' + n.id + '"' + (o.neon === n.id ? ' class="on"' : "") + ">" + n.name + (n.price ? " · $" + n.price : "") + "</button>").join("") + "</div>" +
+      '<div class="actions"><button class="btn primary" id="apply">' + (quote ? "Apply · " + money(quote) : G.wanted.level ? "Respray to lose the cops" : "No changes") + '</button><button class="btn" id="leave">Drive out</button></div></div></div>', true);
+    carPreview(sheet.querySelector("#carPrev"), { ...car, ...o, color2: o.color2 || null }, G.elapsed);
+    sheet.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { o[b.dataset.k] = b.dataset.v; Sfx.click(); sprayMenu(v); });
+    sheet.querySelectorAll("[data-liv]").forEach(b => b.onclick = () => { o.livery = b.dataset.liv; sprayMenu(v); });
+    sheet.querySelectorAll("[data-neon]").forEach(b => b.onclick = () => { o.neon = b.dataset.neon; sprayMenu(v); });
+    sheet.querySelector("#quick").onclick = () => { if (G.sprayApply({ quick: true })) { st.opt = null; } };
+    sheet.querySelector("#apply").onclick = () => { if (G.wanted.level && !quote) { G.sprayApply({ quick: true }); st.opt = null; return; } if (G.sprayApply({ ...o })) st.opt = null; };
+    sheet.querySelector("#apply").disabled = !quote && !G.wanted.level;
+    sheet.querySelector("#leave").onclick = () => view("play");
+  }
+  function dealerMenu(v) {
+    const st = shopState, models = D.dealers[v.tier] || [];
+    st.model = st.model || models[0];
+    st.color = st.color || D.paints[0].color;
+    const M = D.vehicles[st.model];
+    const list = models.map(m => { const X = D.vehicles[m]; return { name: X.name, sub: X.cls, sel: m === st.model, tag: money(X.price), act: () => { st.model = m; dealerMenu(v); } }; });
+    const bar = (label, val) => '<div class="stat"><span>' + label + '</span><i><b style="width:' + Math.round(Math.min(1, val) * 100) + '%"></b></i></div>';
+    const sheet = frame(v.name, v.tier === "lux" ? "LUXURY & PERFORMANCE" : v.tier === "offroad" ? "TRUCKS & OFF-ROAD" : "NEW & USED", cashline() + '<div class="split"><div><div class="preview"><canvas id="carPrev" width="240" height="160"></canvas><span class="tag">' + esc(M.name) + "</span></div>" +
+      bar("Top speed", M.max / 565) + bar("Acceleration", M.accel / 285) + bar("Handling", M.grip * M.steer / 28) + bar("Toughness", M.hp / 2200) + (M.offroad ? '<p>Off-road capable</p>' : "") +
+      "<h3>Colour</h3>" + '<div class="swatches">' + D.paints.map(p => '<button class="swatch' + (st.color === p.color ? " on" : "") + '" data-c="' + p.color + '" style="background:' + p.color + '" aria-label="' + p.name + '"></button>').join("") + "</div></div><div>" + rowsHTML(list) +
+      '<div class="actions"><button class="btn primary" id="buy">Buy ' + esc(M.name) + " · " + money(M.price) + "</button></div><p>Garage: " + G.S.garage.length + " / 12 cars. New cars are delivered to the showroom floor.</p></div></div>", true);
+    carPreview(sheet.querySelector("#carPrev"), { model: st.model, color: st.color }, G.elapsed);
+    sheet.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { st.color = b.dataset.c; dealerMenu(v); });
+    bindRows(sheet, list);
+    sheet.querySelector("#buy").onclick = () => G.buyCar(st.model, st.color);
+  }
+  function propertyMenu(v) {
+    const own = G.S.props.includes(v.id);
+    if (!own) {
+      const sheet = frame(v.name, "PROPERTY FOR SALE", cashline() + "<p>" + esc(W.district(v.x, v.y)) + ". Owning it gives you a save point, a respawn spot and access to your garage from here.</p>" + '<div class="actions"><button class="btn primary" id="buy">Buy · ' + money(v.price) + "</button></div>");
+      sheet.querySelector("#buy").onclick = () => G.buyProperty(v.id);
       return;
     }
-    if (m === "shop") return;
-    if (m === "map") mapMenu();
-    if (m === "guide") guide();
-    if (m === "range") rangeMenu();
-    if (m === "pause") {
-      frame("Game paused", "FREE ROAM", '<div class="rows"><button class="btn primary" id="resume">Resume game</button><button class="btn" id="handbook">Field guide</button>' + (G.race ? '<button class="btn" id="abandon">Abandon time trial</button>' : '<button class="btn" id="openmap">County map</button>') + (G.p.delivery ? '<button class="btn" id="drop">Abandon delivery</button>' : '') + '</div>');
-      if ($("#drop")) $("#drop").onclick = () => {
-        G.cancelDelivery();
-        view("play");
-      };
-      $("#resume").onclick = () => view("play");
-      $("#handbook").onclick = () => view("guide");
-      if ($("#abandon")) $("#abandon").onclick = () => {
-        G.cancelRace();
-        view("play");
-      };else $("#openmap").onclick = () => view("map");
-    }
-    if (m === "result" && result) {
-      const r = result,
-        best = G.p.records[r.venue.id];
-      frame(r.won ? "Race complete" : "Time expired", r.venue.name.toUpperCase(), '<p>' + (r.won ? "Finished in " + r.time.toFixed(2) + "s · earned " + money(r.venue.prize) : "Return to the starting circle for another run.") + '</p>' + (best ? '<p>Personal best · ' + best.toFixed(2) + 's</p>' : '') + '<button class="btn primary" id="continue">Back to free roam</button>');
-      $("#continue").onclick = () => view("play");
-    }
+    const near = G.S.lastCar && !G.S.lastCar.dead && hyp(G.S.lastCar.x - v.x, G.S.lastCar.y - v.y) < 160 ? G.S.lastCar : null;
+    const list = G.S.garage.map(g => { const M = D.vehicles[g.model], out = E.vehicles.some(q => q.gid === g.gid); return { name: M.name, sub: M.cls + (out ? " · out on the street" : " · in the garage") + (g.neon ? " · neon" : ""), swatch: g.color, tag: "Take out", act: () => G.retrieveCar(g.gid) }; });
+    const sheet = frame(v.name, v.id === "motel" ? "SAFEHOUSE" : "YOUR PROPERTY", cashline() + '<div class="actions"><button class="btn primary" id="save">Save game</button>' + (near ? '<button class="btn" id="store">Store the ' + esc(near.M.name) + "</button>" : "") + "</div><h3>Garage · " + G.S.garage.length + " / 12</h3>" + (list.length ? rowsHTML(list) : "<p>No cars yet — buy one at a dealer, or drive one here and store it.</p>") + (G.S.garage.length > 1 ? '<h3>Sell a car (50%)</h3><div class="tabs">' + G.S.garage.map(g => '<button data-sell="' + g.gid + '">' + D.vehicles[g.model].name + " · $" + Math.floor(D.vehicles[g.model].price * .5).toLocaleString() + "</button>").join("") + "</div>" : ""));
+    sheet.querySelector("#save").onclick = () => { G.saveAt(v.id); propertyMenu(v); };
+    if (near) sheet.querySelector("#store").onclick = () => G.storeCar();
+    bindRows(sheet, list);
+    sheet.querySelectorAll("[data-sell]").forEach(b => b.onclick = () => G.sellCar(+b.dataset.sell));
   }
-  G.events.addEventListener("mode", e => menu(e.detail));
-  G.events.addEventListener("shop", e => {
-    shop = e.detail;
-    shopMenu();
-  });
-  G.events.addEventListener("purchase", () => {
-    beep(520);
-    shopMenu();
-  });
-  G.events.addEventListener("result", e => {
-    result = e.detail;
-    beep(result.won ? 700 : 140, .3);
-  });
-  G.events.addEventListener("notice", e => notice(e.detail));
-  G.events.addEventListener("ping", () => beep(640));
-  G.events.addEventListener("shot", () => beep(80, .07, "square"));
-  G.events.addEventListener("hurt", () => {
-    const f = $("#flash");
-    f.classList.remove("hit");
-    void f.offsetWidth;
-    f.classList.add("hit");
-    beep(100, .14);
-  });
-  const handled = ["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", " ", "shift", "e", "f", "j", "m", "escape"];
+
+  // ---------------------------------------------------------------- map
+  const FILTERS = { all: "All", shops: "Shops", races: "Races", homes: "Homes", services: "Services", sights: "Sights" };
+  const cat = v => v.via || v.points ? "races" : ({ clothes: "shops", guns: "shops", spray: "shops", dealer: "shops", food: "shops", mart: "shops", property: "homes", safehouse: "homes", hospital: "services", police: "services", dispatch: "services", landmark: "sights" })[v.service];
+  function mapMenu() {
+    const pb = G.p.car || G.p;
+    mapState = mapState || { cx: pb.x, cy: pb.y, units: 22, sel: null, filter: "all" };
+    const sheet = frame("County map", "SUNDOWN COUNTY ATLAS", '<div class="atlas"><div class="mapwrap"><canvas id="atlas" aria-label="County map. Tap a place or point to select it."></canvas><div class="zoom"><button data-z="in" aria-label="Zoom in">+</button><button data-z="out" aria-label="Zoom out">−</button><button data-z="all">County</button><button data-z="me">Me</button></div></div><div><div class="tabs">' + Object.entries(FILTERS).map(([k, n]) => '<button data-f="' + k + '"' + (mapState.filter === k ? ' class="on"' : "") + ">" + n + "</button>").join("") + '</div><div class="destlist"></div></div></div><div class="atlas-foot" id="mapdetail"></div><div class="actions"><button class="btn primary" id="mark">Set GPS route</button><button class="btn" id="go">Fast travel</button><button class="btn" id="clear">Clear route</button></div>', true);
+    const ca = sheet.querySelector("#atlas");
+    const all = [...W.places, ...W.races.map(r => ({ ...r, icon: "flag", color: "#ffcf7a", service: "race", race: true, kind: r.kind + " · $" + r.prize.toLocaleString() }))];
+    const fillList = () => {
+      const box = sheet.querySelector(".destlist");
+      box.innerHTML = "";
+      const shown = all.filter(v => mapState.filter === "all" || cat(v) === mapState.filter).sort((a, b) => distTo(a) - distTo(b));
+      for (const v of shown) {
+        const b = document.createElement("button");
+        b.className = "dest" + (mapState.sel && mapState.sel.id === v.id ? " sel" : "");
+        b.innerHTML = '<canvas width="20" height="20"></canvas><span>' + esc(v.name) + "<small>" + esc(v.kind) + " · " + (distTo(v) / 8000).toFixed(1) + " km</small></span>";
+        const c = b.querySelector("canvas").getContext("2d"); c.fillStyle = "#24312a"; c.beginPath(); c.arc(10, 10, 9, 0, 7); c.fill(); Scene.icon(c, v.icon, 10, 10, .95, v.color);
+        b.onclick = () => { mapState.sel = v; mapState.cx = v.x; mapState.cy = v.y; mapState.units = Math.min(mapState.units, 10); paint(); fillList(); };
+        box.append(b);
+      }
+    };
+    const paint = () => {
+      if (!ca.isConnected) return;
+      ca.width = Math.max(1, ca.clientWidth); ca.height = Math.max(1, ca.clientHeight);
+      const s = mapState, v = s.sel;
+      Scene.map(ca.getContext("2d"), ca.width, ca.height, s.cx, s.cy, s.units, v, G.elapsed);
+      const det = sheet.querySelector("#mapdetail");
+      det.textContent = v ? v.name + " · " + W.district(v.x, v.y) + " · " + (distTo(v) / 8000).toFixed(1) + " km" + (v.prize ? " · $" + v.prize.toLocaleString() + " purse" : "") + (v.price && !G.S.props.includes(v.id) ? " · for sale $" + v.price.toLocaleString() : "") : "Tap a place on the map or in the list.";
+      sheet.querySelector("#mark").disabled = !v;
+      sheet.querySelector("#go").disabled = !(v && v.id);
+    };
+    const zoom = (m, f = 1) => {
+      const s = mapState;
+      if (m === "all") { s.cx = W.width / 2; s.cy = W.height / 2; s.units = Math.max(W.width / ca.clientWidth, W.height / ca.clientHeight) * 1.02; }
+      else if (m === "me") { const b = G.p.car || G.p; s.cx = b.x; s.cy = b.y; s.units = 10; }
+      else s.units = W.clamp(s.units * (m === "in" ? .6 : 1.65) * f, 2.5, 220);
+      paint();
+    };
+    sheet.querySelectorAll("[data-z]").forEach(b => b.onclick = () => zoom(b.dataset.z));
+    sheet.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { mapState.filter = b.dataset.f; sheet.querySelectorAll("[data-f]").forEach(x => x.classList.toggle("on", x === b)); fillList(); });
+    const pts = new Map();
+    let drag = null, pinch = null;
+    ca.onpointerdown = e => { ca.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, cx: mapState.cx, cy: mapState.cy, moved: false }; else { const [a, b] = [...pts.values()]; pinch = { d: hyp(a.x - b.x, a.y - b.y), units: mapState.units }; drag = null; } };
+    ca.onpointermove = e => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pts.size >= 2) { const [a, b] = [...pts.values()]; mapState.units = W.clamp(pinch.units * pinch.d / Math.max(10, hyp(a.x - b.x, a.y - b.y)), 2.5, 220); paint(); return; }
+      if (!drag) return;
+      if (hyp(e.clientX - drag.x, e.clientY - drag.y) > 6) drag.moved = true;
+      mapState.cx = W.clamp(drag.cx - (e.clientX - drag.x) * mapState.units, 0, W.width);
+      mapState.cy = W.clamp(drag.cy - (e.clientY - drag.y) * mapState.units, 0, W.height);
+      paint();
+    };
+    ca.onpointerup = ca.onpointercancel = e => {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (drag && !drag.moved && e.type === "pointerup") {
+        const r = ca.getBoundingClientRect(), s = mapState;
+        const loc = { x: W.clamp(s.cx + (e.clientX - r.left - r.width / 2) * s.units, 8, W.width - 8), y: W.clamp(s.cy + (e.clientY - r.top - r.height / 2) * s.units, 8, W.height - 8), name: "Custom point" };
+        const near = all.slice().sort((a, b) => hyp(a.x - loc.x, a.y - loc.y) - hyp(b.x - loc.x, b.y - loc.y))[0];
+        s.sel = hyp(near.x - loc.x, near.y - loc.y) < 14 * s.units ? near : loc;
+        paint(); fillList();
+      }
+      drag = null;
+    };
+    ca.onwheel = e => { e.preventDefault(); zoom(e.deltaY < 0 ? "in" : "out"); };
+    sheet.querySelector("#mark").onclick = () => { if (mapState.sel) G.waypoint(mapState.sel); };
+    sheet.querySelector("#go").onclick = () => { const v = mapState.sel; if (!v) return; if (v.race) { G.travel({ x: v.x - 60, y: v.y, name: v.name }); } else G.travel(v); };
+    sheet.querySelector("#clear").onclick = () => { G.waypoint(null); };
+    fillList();
+    requestAnimationFrame(paint);
+  }
+
+  // ---------------------------------------------------------------- input
+  const handled = new Set(["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", " ", "shift"]);
   document.addEventListener("keydown", e => {
     const k = e.key.toLowerCase();
-    if (!handled.includes(k) || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (G.mode !== "play" && k !== "escape" && k !== "m") return;
-    e.preventDefault();
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (G.mode !== "play") {
+      if (k === "escape") { e.preventDefault(); view("play"); }
+      else if (k === "m" && (G.mode === "map" || G.mode === "pause")) view(G.mode === "map" ? "play" : "map");
+      return;
+    }
+    if (k.length === 1 && /[a-z]/.test(k) && !e.repeat) G.typeLetter(k);
+    if (handled.has(k) || "fejqghtmpc1234567".includes(k) || k === "escape" || k === "enter") e.preventDefault();
     if (e.repeat) return;
-    if (k === "escape") {
-      view(G.mode === "play" ? "pause" : "play");
-      return;
-    }
-    if (k === "m") {
-      view("map");
-      return;
-    }
-    G.input.add(k);
-    if (k === "f") G.enterExit();
-    if (k === "e") G.action();
-    if (k === "j") G.shoot();
-  });
-  document.addEventListener("keyup", e => G.input.delete(e.key.toLowerCase()));
-  window.addEventListener("blur", () => {
-    G.input.clear();
-    G.save();
-  });
-  window.addEventListener("pagehide", G.save);
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      G.input.clear();
-      G.save();
-      if (G.mode === "play") G.setMode("pause");
+    if (handled.has(k)) G.input.add(k);
+    switch (k) {
+      case "f": G.enterExit(); break;
+      case "e": case "enter": G.action(); break;
+      case "q": G.cycleWeapon(1); break;
+      case "g": G.throwGrenade(); break;
+      case "h": horn(); break;
+      case "t": G.toggleTaxi(); break;
+      case "j": G.aim.active = false; G.S.fireHeld = true; break;
+      case "m": view("map"); break;
+      case "c": cycleZoom(); break;
+      case "escape": case "p": view("pause"); break;
+      default: if (k >= "1" && k <= "7") { const w = D.weaponOrder[+k - 1]; if (G.owned(w)) G.selectWeapon(w); }
     }
   });
-  document.querySelectorAll("[data-key]").forEach(b => {
-    b.onpointerdown = e => {
-      e.preventDefault();
-      b.setPointerCapture(e.pointerId);
-      const key = b.id === "touchRun" && G.riding ? " " : b.dataset.key;
-      b.dataset.held = key;
-      G.input.add(key);
-    };
-    b.onlostpointercapture = b.onpointerup = b.onpointercancel = () => G.input.delete(b.dataset.held);
-  });
-  $("#touchAct").onclick = G.action;
-  $("#touchCar").onclick = G.enterExit;
-  $("#touchFire").onclick = () => G.shoot();
-  $("#world").onpointerdown = e => {
-    const r = e.currentTarget.getBoundingClientRect();
-    G.shoot(Scene.pointToWorld(e.clientX - r.left, e.clientY - r.top));
+  document.addEventListener("keyup", e => { const k = e.key.toLowerCase(); G.input.delete(k); if (k === "j") G.S.fireHeld = false; });
+  function horn() {
+    const v = G.p.car;
+    if (!v) return;
+    if (v.model === "police" || v.model === "medic") { v.siren = !v.siren; return; }
+    Sfx.horn();
+    E.scare(v.x + Math.cos(v.a) * 60, v.y + Math.sin(v.a) * 60, 80, v);
+  }
+  let zoomMode = 0;
+  function cycleZoom() { zoomMode = (zoomMode + 1) % 3; toast("Camera · " + ["Normal", "Far", "Close"][zoomMode]); }
+  window.addEventListener("blur", () => { G.input.clear(); G.S.fireHeld = false; G.save(); });
+  window.addEventListener("pagehide", () => G.save());
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { G.input.clear(); G.save(); if (G.mode === "play" && !G.p.dead) view("pause"); } });
+
+  // mouse aim
+  const cv = $("#world");
+  let mouse = null;
+  cv.addEventListener("mousemove", e => { mouse = { x: e.clientX, y: e.clientY }; G.aim.active = true; });
+  cv.addEventListener("mousedown", e => { if (e.button === 0) { mouse = { x: e.clientX, y: e.clientY }; G.aim.active = true; G.aim.down = true; G.S.fireHeld = true; } });
+  window.addEventListener("mouseup", () => { if (!body.classList.contains("touch")) { G.aim.down = false; G.S.fireHeld = false; } });
+  cv.addEventListener("mouseleave", () => { G.aim.active = false; G.aim.down = false; G.S.fireHeld = false; });
+  cv.addEventListener("wheel", e => { e.preventDefault(); G.cycleWeapon(e.deltaY > 0 ? 1 : -1); }, { passive: false });
+  cv.addEventListener("contextmenu", e => e.preventDefault());
+  function updateAim() {
+    if (!mouse || !G.aim.active || body.classList.contains("touch")) return;
+    const r = cv.getBoundingClientRect(), w = Scene.toWorld(mouse.x - r.left, mouse.y - r.top);
+    G.aim.x = w.x; G.aim.y = w.y;
+  }
+
+  // touch
+  const enableTouch = () => { if (!body.classList.contains("touch")) { body.classList.add("touch"); G.S.touch = true; G.aim.active = false; } };
+  window.addEventListener("touchstart", enableTouch, { passive: true });
+  if (matchMedia("(pointer: coarse)").matches) enableTouch();
+  const zone = $("#stickZone"), baseEl = $("#stickBase"), knob = $("#stickKnob");
+  let stickId = null;
+  const stickMove = e => {
+    const r = baseEl.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, R = r.width / 2;
+    let dx = e.clientX - cx, dy = e.clientY - cy;
+    const d = hyp(dx, dy);
+    if (d > R) { dx = dx / d * R; dy = dy / d * R; }
+    knob.style.transform = "translate(" + dx + "px," + dy + "px)";
+    G.stick.x = dx / R; G.stick.y = dy / R; G.stick.active = true;
   };
-  function txt(id, s) {
-    const el = document.getElementById(id);
-    if (el.textContent !== s) el.textContent = s;
+  zone.addEventListener("pointerdown", e => { e.preventDefault(); stickId = e.pointerId; zone.setPointerCapture(e.pointerId); stickMove(e); });
+  zone.addEventListener("pointermove", e => { if (e.pointerId === stickId) stickMove(e); });
+  const stickEnd = e => { if (e.pointerId !== stickId) return; stickId = null; knob.style.transform = ""; G.stick.x = G.stick.y = 0; G.stick.active = false; };
+  zone.addEventListener("pointerup", stickEnd);
+  zone.addEventListener("pointercancel", stickEnd);
+  document.querySelectorAll("[data-hold]").forEach(b => {
+    b.addEventListener("pointerdown", e => { e.preventDefault(); b.setPointerCapture(e.pointerId); G.input.add(b.dataset.hold); b.classList.add("on"); });
+    const up = () => { G.input.delete(b.dataset.hold); b.classList.remove("on"); };
+    b.addEventListener("pointerup", up); b.addEventListener("pointercancel", up); b.addEventListener("lostpointercapture", up);
+  });
+  const tap = (id, f) => $(id).addEventListener("pointerdown", e => { e.preventDefault(); f(); });
+  tap("#tCar", () => G.enterExit());
+  tap("#tUse", () => G.action());
+  tap("#tWeapon", () => G.cycleWeapon(1));
+  tap("#tHorn", horn);
+  const fire = $("#tFire");
+  fire.addEventListener("pointerdown", e => { e.preventDefault(); fire.setPointerCapture(e.pointerId); G.S.fireHeld = true; fire.classList.add("on"); });
+  const fireUp = () => { G.S.fireHeld = false; fire.classList.remove("on"); };
+  fire.addEventListener("pointerup", fireUp); fire.addEventListener("pointercancel", fireUp); fire.addEventListener("lostpointercapture", fireUp);
+
+  // ---------------------------------------------------------------- HUD
+  const txt = (id, s) => { const el = document.getElementById(id); if (el.textContent !== s) el.textContent = s; };
+  let shownCash = G.p.cash, lastDistrict = "", lastWeapon = "", lastAmmo = "";
+  function drawWeapon(force) {
+    const w = G.p.cur, ammo = w === "fist" ? "" : String(G.p.weapons[w] ?? 0);
+    if (!force && w === lastWeapon && ammo === lastAmmo) return;
+    lastWeapon = w; lastAmmo = ammo;
+    const c = $("#weaponIcon").getContext("2d");
+    c.clearRect(0, 0, 96, 56);
+    A.weaponIcon(c, w, 48, 28, 2.2);
+    txt("ammo", ammo);
+    body.classList.toggle("drivegun", !!(D.weapons[w].driveby || w === "pistol"));
   }
-  function hud() {
-    const p = G.p,
-      d = W.district(p.x, p.y),
-      r = G.race,
-      place = G.nearPlace;
-    txt("districtName", d);
-    txt("region", d.includes("Forest") ? "WESTERN HIGHLANDS" : d.includes("Desert") ? "EASTERN BADLANDS" : "SUNDOWN COUNTY");
-    txt("street", d === "Palm District" && Math.abs(p.y - 72 * W.B) < 65 ? "Palm Boulevard" : d.includes("Forest") ? "Pinewood Highlands" : d.includes("Desert") ? "Redrock Flats" : W.roadAt(p.x, p.y) ? "County road" : "City blocks");
-    txt("money", money(p.cash));
-    txt("hp", String(p.hp));
-    $("#hpbar").style.width = p.hp + "%";
-    txt("stars", G.heat > 0 ? "★☆☆" : "☆☆☆");
-    const min = (1000 + Math.floor(G.clock / 4)) % 1440;
-    txt("clock", String(Math.floor(min / 60)).padStart(2, "0") + ":" + String(min % 60).padStart(2, "0"));
-    txt("vehicleLabel", G.riding ? "BEHIND THE WHEEL" : "ON FOOT");
-    let title = G.riding ? W.models[G.car.model].name : place?.id === "motel" ? "Palm Motel" : "Free roam",
-      k = G.riding ? "F" : "WASD",
-      hint = G.riding ? Math.round(Math.abs(G.car.speed) * .32) + " km/h · Exit car" : "Move";
-    if (place && G.offers[place.id]) {
-      title = place.name;
-      k = "E";
-      hint = "Visit " + place.kind.toLowerCase();
-    } else if (!G.riding && G.nearCar) {
-      title = W.models[G.nearCar.model].name;
-      k = "F";
-      hint = "Enter vehicle";
+  function hud(dt) {
+    const p = G.p, S = G.S;
+    shownCash += (p.cash - shownCash) * Math.min(1, dt * 8);
+    if (Math.abs(p.cash - shownCash) < 1) shownCash = p.cash;
+    txt("money", money(Math.round(shownCash)));
+    $("#hpbar").style.width = Math.max(0, p.hp) + "%";
+    $("#arbar").style.width = p.armor + "%";
+    $(".bar.ar").classList.toggle("empty", p.armor <= 0);
+    const lvl = G.wanted.level, starHTML = "<b>★</b>".repeat(lvl) + "☆".repeat(5 - lvl);
+    const st = $("#stars");
+    if (st.innerHTML !== starHTML) st.innerHTML = starHTML;
+    st.classList.toggle("evade", lvl > 0 && !G.wanted.seen);
+    const m = Math.floor(G.clock);
+    txt("clock", String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"));
+    drawWeapon(false);
+    body.classList.toggle("driving", !!p.car);
+    const b = p.car || p, d = W.district(b.x, b.y);
+    if (d !== lastDistrict) {
+      lastDistrict = d;
+      const a = $("#areaName");
+      a.querySelector("small").textContent = W.area(b.x, b.y);
+      a.querySelector("span").textContent = d;
+      a.classList.add("on");
+      clearTimeout(areaT); areaT = setTimeout(() => a.classList.remove("on"), 3400);
     }
-    txt("contextTitle", title);
-    const h = $("#contextHint"),
-      v = '<kbd>' + k + '</kbd>' + hint;
-    if (h.innerHTML !== v) h.innerHTML = v;
-    txt("touchRun", G.riding ? "Brake" : "Run");
-    $("#touchFire").hidden = !p.gun || G.riding;
-    const guide = $("#guidance"),
-      cin = $("#cinema");
-    guide.hidden = !(G.way || r?.phase === "run");
-    cin.hidden = !r || r.phase === "run";
-    if (r && r.phase !== "run") {
-      cin.querySelector("strong").textContent = r.phase === "intro" ? r.venue.name : String(Math.ceil(3 - r.phaseTime));
-      cin.querySelector("span").textContent = r.phase === "intro" ? r.venue.route.length + " checkpoints · " + money(r.venue.prize) : "Get ready";
+    // speedo
+    const sp = $("#speedo");
+    sp.hidden = !p.car;
+    if (p.car) sp.querySelector("b").textContent = Math.round(E.speedOf(p.car) * .45);
+    // prompt
+    const touch = body.classList.contains("touch"), key = (k, label) => touch ? '<span class="kbd">' + label + "</span>" : "<kbd>" + k + "</kbd>";
+    let html = "";
+    if (!S.cut && !p.dead) {
+      const v = G.nearVenue(), r = G.race;
+      if (r && r.phase === "intro") html = key("E", "USE") + "Skip intro";
+      else if (!r && v && v.service !== "landmark" && !(p.car && v.service !== "spray")) html = key("E", "USE") + esc(v.name);
+      else if (!r && v && v.service === "spray" && !p.car) html = "Drive a car into the bay";
+      else if (!p.car) { const nv = G.nearestVehicle(); if (nv) html = key("F", "CAR") + (nv.driver === "npc" ? "Carjack " : "Enter ") + esc(nv.M.name); }
+      else if (p.car.model === "cab" && !S.taxi) html = key("T", "USE") + "Go on taxi duty";
     }
-    if (r?.phase === "run") guide.textContent = "⚑  " + (r.gate + 1) + " / " + r.venue.route.length + "   ·   " + Math.max(0, r.venue.limit - r.time).toFixed(1) + "s";else if (G.way) guide.textContent = (p.delivery ? "Cargo · " : "↗ ") + G.way.name + " · " + Math.round(W.distance(G.way, p) / 8) + " m";
+    const pr = $("#prompt");
+    if (pr.innerHTML !== html) pr.innerHTML = html;
+    pr.hidden = !html;
+    // race / jobs
+    const r = G.race, rh = $("#raceHud"), jh = $("#jobHud");
+    rh.hidden = !(r && (r.phase === "run" || r.phase === "count"));
+    if (!rh.hidden) {
+      const cps = r.route.checkpoints, lap = cps[Math.min(r.cp, cps.length - 1)].lap + 1;
+      const h2 = '<span class="pos">' + ["1st", "2nd", "3rd", "4th"][r.place - 1] + "</span><span>CP " + r.cp + "/" + cps.length + "</span>" + (r.rc.laps > 1 ? "<span>LAP " + lap + "/" + r.rc.laps + "</span>" : "") + "<span>" + fmtTime(r.time) + "</span>" + (r.out > 0 ? "<small>back in the car! " + Math.ceil(8 - r.out) + "s</small>" : "");
+      if (rh.innerHTML !== h2) rh.innerHTML = h2;
+    }
+    let job = "";
+    if (!r && S.taxi) job = S.taxi.stage === "pickup" ? "TAXI · pick up the fare (green ring)" : S.taxi.stage === "drop" ? "TAXI · " + esc(S.taxi.dest.name) + " · " + Math.max(0, Math.ceil(S.taxi.timer)) + "s · streak " + S.taxi.streak : "TAXI · finding a fare…";
+    else if (!r && S.delivery) { const dv = W.byId[S.delivery.dest]; job = "CARGO → " + esc(dv.name) + " · " + (distTo(dv) / 8000).toFixed(1) + " km" + (p.car ? "" : " · get a vehicle"); }
+    jh.hidden = !job;
+    if (job && jh.innerHTML !== job) jh.innerHTML = job;
+    // cinema
+    const cut = S.cut, cin = $("#cinema");
+    stage.classList.toggle("cinema", !!cut);
+    const showCard = cut && (cut.kind === "race" || cut.kind === "reveal") && cut.t > .3;
+    cin.hidden = !showCard;
+    if (showCard) {
+      cin.querySelector("small").textContent = cut.kind === "race" ? "STREET RACE" : "NEW RIDE";
+      cin.querySelector("strong").textContent = cut.title;
+      cin.querySelector("span").textContent = cut.sub + (cut.kind === "race" ? (touch ? " · tap USE to skip" : " · E to skip") : "");
+    }
+    if (!p.dead) stage.classList.remove("dead");
   }
-  let last = 0,
-    uiTime = 0;
+
+  // ---------------------------------------------------------------- loop
+  let last = 0, drawn = false;
+  function zoomPref() {
+    const w = innerWidth, h = innerHeight;
+    G.S.zoomPref = W.clamp(Math.min(w, h) / 760, .5, 1.05) * [1, .72, 1.3][zoomMode];
+  }
   function loop(now) {
     const dt = Math.min(.05, (now - last) / 1000 || 0);
     last = now;
-    if (G.mode === "play") {
-      G.tick(dt);
-      Scene.draw();
-    }
-    if (G.mode === "range") {
-      const left = Math.ceil((rangeEnd - now) / 1000);
-      if (left <= 0) G.rangeReward(hits);else txt("rangeTime", left + "s");
-    }
-    if (now > uiTime) {
-      hud();
-      Scene.drawRadar();
-      uiTime = now + 90;
-    }
+    zoomPref();
+    if (G.mode === "play") { updateAim(); G.tick(dt); }
+    if (G.mode === "play" || !drawn) { Scene.draw(G.elapsed); Scene.drawRadar(G.elapsed); drawn = true; }
+    if (G.mode !== "play") drawn = true;
+    if (G.mode === "range") { const left = Math.ceil((rangeEnd - now) / 1000); if (left <= 0) G.rangeReward(hits); else txt("rangeTime", left + "s"); }
+    hud(dt);
+    Sfx.update(G);
     requestAnimationFrame(loop);
   }
-  window.addEventListener("resize", () => {
-    if (G.mode === "map") paintMap();
-    Scene.draw();
-  });
-  Scene.draw();
-  Scene.drawRadar();
-  hud();
-  requestAnimationFrame(loop);
+  window.addEventListener("resize", () => { if (G.mode === "map" && mapState) { const ca = $("#atlas"); if (ca) { ca.width = ca.clientWidth; ca.height = ca.clientHeight; Scene.map(ca.getContext("2d"), ca.width, ca.height, mapState.cx, mapState.cy, mapState.units, mapState.sel, G.elapsed); } } });
+  // warm up the tiles around the player before the first frame
+  setTimeout(() => {
+    const b = G.p.car || G.p;
+    W.eachNear(b.x, b.y, innerWidth / 1.6 + 320, innerHeight / 1.6 + 320, (i, j) => A.tile(i, j));
+    G.cam.x = b.x; G.cam.y = b.y;
+    zoomPref();
+    $("#boot").classList.add("gone");
+    drawWeapon(true);
+    requestAnimationFrame(loop);
+    setTimeout(() => toast(body.classList.contains("touch") ? "Left stick to move · CAR to get in · USE for shops" : "WASD to move · F to get in a car · E at shops · M for the map"), 900);
+  }, 40);
 })();

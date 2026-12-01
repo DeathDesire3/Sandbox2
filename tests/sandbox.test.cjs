@@ -6,160 +6,195 @@ const vm = require("node:vm");
 
 function start(storage = new Map()) {
   const context = vm.createContext({
-    EventTarget, CustomEvent,
-    localStorage: {
-      getItem: key => storage.get(key),
-      setItem: (key, value) => storage.set(key, value)
-    }
+    EventTarget, CustomEvent, console,
+    localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) }
   });
-  for (const name of ["world", "sim"]) {
-    const source = fs.readFileSync(path.join(__dirname, "../game", name + ".js"), "utf8");
-    vm.runInContext(source, context);
+  for (const name of ["world", "data", "entities", "sim"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../game", name + ".js"), "utf8"), context, { filename: name + ".js" });
   }
-  const game = vm.runInContext("Game", context);
-  const world = vm.runInContext("World", context);
+  const game = vm.runInContext("Game", context), world = vm.runInContext("World", context), ent = vm.runInContext("Ent", context), data = vm.runInContext("Data", context);
   function step(frames, ...keys) {
     game.input.clear();
-    keys.forEach(key => game.input.add(key));
+    keys.forEach(k => game.input.add(k));
     for (let i = 0; i < frames; i++) game.tick(1 / 60);
     game.input.clear();
   }
-  function travel(id) {
-    game.setMode("map");
-    game.travel(world.byId[id]);
-  }
-  return { game, world, step, travel, storage };
+  const enterStarter = () => { const c = game.S.lastCar; game.p.x = c.x + 22; game.p.y = c.y; game.enterExit(); };
+  const visit = id => { const v = world.byId[id]; if (game.p.car) game.enterExit(); game.p.x = v.x; game.p.y = v.y; game.action(); return v; };
+  return { game, world, ent, data, step, storage, enterStarter, visit };
 }
 
-test("the county contains 9,240 city blocks and all race legs follow connected roads", () => {
+test("the county is big: 256×192 blocks with a 15,360-block city, forest, desert, beach and water", () => {
   const { world } = start();
-  let count = 0;
-  for (let i = 0; i < world.cols; i++) {
-    for (let j = 0; j < world.rows; j++) count += Number(world.city(i, j));
+  assert.equal(world.width, 81920);
+  assert.equal(world.height, 61440);
+  const count = {};
+  for (let i = 0; i < world.cols; i++) for (let j = 0; j < world.rows; j++) { const r = world.region(i, j); count[r] = (count[r] || 0) + 1; }
+  assert.equal(count.city, 15360);
+  for (const r of ["forest", "desert", "beach", "ocean", "town", "airport"]) assert.ok(count[r] > 0, r);
+  assert.ok(world.water(world.riverX(100 * 320), 100 * 320), "river runs through the city");
+  assert.equal(world.packages.length, 50);
+});
+
+test("every venue marker is reachable and next to the road network", () => {
+  const { world } = start();
+  for (const v of world.places) {
+    assert.equal(world.blocked(v.x, v.y, 6), false, v.id + " marker blocked");
+    assert.ok(world.nearestNode(v.x, v.y, 2) || world.surface(v.x, v.y) === "road", v.id + " has no road nearby");
   }
-  assert.equal(count, 9240);
-  assert.equal(world.width, 61440);
-  assert.equal(world.height, 46080);
-  for (const venue of world.places.filter(p => p.route)) {
-    let previous = venue;
-    for (const gate of venue.route) {
-      for (let n = 0; n <= 100; n++) {
-        const x = previous.x + (gate.x - previous.x) * n / 100;
-        const y = previous.y + (gate.y - previous.y) * n / 100;
-        assert.ok(world.roadAt(x, y), venue.name);
-        assert.equal(world.blocked(x, y, 8), false);
+});
+
+test("every race route follows connected roads", () => {
+  const { world } = start();
+  for (const rc of world.races) {
+    const r = world.raceRoute(rc);
+    assert.ok(r, rc.id + " has no route");
+    for (let k = 1; k < r.points.length; k++) {
+      const a = r.points[k - 1], b = r.points[k];
+      for (let n = 0; n <= 20; n++) {
+        const x = a.x + (b.x - a.x) * n / 20, y = a.y + (b.y - a.y) * n / 20;
+        assert.ok(world.roadAt(x, y) || world.surface(x, y) === "road", rc.id + " leaves the road");
+        assert.equal(world.blocked(x, y, 8), false, rc.id + " is blocked");
       }
-      previous = gate;
     }
   }
 });
 
-test("a new player can enter, drive, brake and leave the starter coupe", () => {
-  const { game, step } = start();
-  const x = game.p.x;
-  assert.equal(game.nearCar.id, "starter");
-  game.enterExit();
-  step(60, "w");
-  assert.ok(game.riding && game.car.speed > 120 && game.p.x > x);
+test("a new player can get in the starter car, drive and get out", () => {
+  const { game, step, enterStarter } = start();
+  assert.equal(game.p.cash, 2500);
+  enterStarter();
+  assert.ok(game.p.car, "entered the car");
+  const y0 = game.p.car.y;
+  step(90, "w");
+  assert.ok(game.p.car.y > y0 + 60, "drove forward out of the lot");
   step(60, " ");
   game.enterExit();
-  assert.equal(game.riding, false);
+  assert.equal(game.p.car, null);
 });
 
-test("purchases, range earnings and the active vehicle survive reloading", () => {
-  const { game, travel, storage } = start();
-  const shop = (place, item) => { travel(place); game.action(); game.buy(place, item); };
-  shop("threads", "cap");
-  shop("threads", "blue");
-  shop("paint", "finish1");
-  shop("range", "blaster");
-  shop("range", "session");
-  assert.equal(game.mode, "range");
-  game.rangeReward(3);
-  assert.equal(game.p.cash, 1250 - 55 - 140 - 90 - 300 + 36);
-  shop("cars", "velo");
-  assert.equal(game.car.model, "comet");
-  const loaded = start(storage).game;
-  assert.equal(loaded.p.cash, game.p.cash);
-  assert.equal(loaded.p.acc, "cap");
-  assert.equal(loaded.p.shirt, "#527ea4");
-  assert.equal(loaded.car.color, "#69aaa2");
-  assert.ok(loaded.p.gun);
+test("traffic drives on the roads and stops for lights", () => {
+  const { game, world, ent, step } = start();
+  game.p.x = 120 * 320 + 40; game.p.y = 100 * 320 + 40;
+  step(60 * 10);
+  const cars = ent.vehicles.filter(v => v.ai && v.ai.kind === "traffic");
+  assert.ok(cars.length >= 10, "traffic spawned");
+  assert.ok(cars.filter(v => world.roadAt(v.x, v.y)).length >= cars.length * .85, "traffic stays on the road");
+  assert.ok(cars.filter(v => ent.speedOf(v) > 40).length >= cars.length * .4, "traffic is moving");
 });
 
-for (const id of ["strip", "pines", "dunes"]) {
-  test(id + " can be won by driving every gate with the normal controls", () => {
-    const { game, world, step, travel } = start();
-    const venue = world.byId[id];
-    travel(id);
-    const parkedX = game.car.x;
-    step(40, "d");
+test("clothes, weapons, armor, paint, cars and property purchases persist", () => {
+  const { game, data, visit, enterStarter, storage } = start();
+  game.p.cash = 200000;
+  visit("threads");
+  assert.equal(game.mode, "shop");
+  assert.ok(game.buyClothes("cap-red") && game.buyClothes("denim"));
+  game.closeShop();
+  visit("range");
+  assert.ok(game.buyWeapon("pistol") && game.buyWeapon("pistol") && game.buyArmor());
+  assert.equal(game.p.weapons.pistol, data.weapons.pistol.start + data.weapons.pistol.ammo.n);
+  game.closeShop();
+  enterStarter();
+  game.setWanted(2);
+  assert.ok(game.sprayApply({ color: "#5b3c8f", livery: "flames", neon: "#45e0ff" }));
+  assert.equal(game.wanted.level, 0, "respray clears the wanted level");
+  assert.equal(game.p.car.color, "#5b3c8f");
+  visit("apex");
+  assert.ok(game.buyCar("velo", "#c8302c"));
+  assert.equal(game.p.car.model, "velo");
+  visit("villa");
+  assert.ok(game.buyProperty("villa"));
+  game.save();
+  const again = start(storage).game;
+  assert.equal(again.p.look.hat, "cap-red");
+  assert.equal(again.p.look.top, "denim");
+  assert.equal(again.p.armor, 100);
+  assert.ok(again.p.weapons.pistol > 0);
+  assert.equal(again.S.garage.length, 2);
+  assert.equal(again.S.garage[0].livery, "flames");
+  assert.ok(again.S.props.includes("villa"));
+  assert.equal(again.p.cash, game.p.cash);
+});
+
+test("gunfire draws the police, and getting wasted respawns at a hospital", () => {
+  const { game, world, step } = start();
+  game.p.weapons.pistol = 50;
+  game.selectWeapon("pistol");
+  game.S.fireHeld = true;
+  step(40);
+  game.S.fireHeld = false;
+  assert.ok(game.wanted.level >= 1, "wanted after shooting");
+  const cash = game.p.cash;
+  game.hurtPlayer(500);
+  assert.equal(game.p.dead, true);
+  step(60 * 4);
+  assert.equal(game.p.dead, false);
+  assert.equal(game.p.hp, 100);
+  assert.equal(game.wanted.level, 0);
+  assert.equal(game.p.cash, cash - 100);
+  const h = world.places.filter(v => v.service === "hospital").some(v => Math.hypot(v.x - game.p.x, v.y - game.p.y) < 40);
+  assert.ok(h, "respawned at a hospital");
+});
+
+for (const id of ["strip", "drag"]) {
+  test(id + " race: circle starts the cutscene, countdown, and can be finished", () => {
+    const { game, world, step } = start();
+    const rc = world.races.find(r => r.id === id);
+    game.p.x = rc.x; game.p.y = rc.y;
+    step(2);
+    assert.ok(game.race, "stepping into the circle starts a race");
     assert.equal(game.race.phase, "intro");
-    step(330);
+    assert.ok(game.S.cut && game.S.cut.kind === "race", "intro cutscene plays");
+    assert.ok(game.p.car && game.p.car.loaner, "on-foot racers get a loaner");
+    step(60 * 7);
+    assert.ok(game.race.phase === "count" || game.race.phase === "run");
+    step(60 * 3.2);
     assert.equal(game.race.phase, "run");
-    for (let frame = 0; game.race && frame < 60 * (venue.limit + 2); frame++) {
-      const gate = venue.route[game.race.gate];
-      const dx = gate.x - game.p.x, dy = gate.y - game.p.y;
-      const angle = Math.atan2(dy, dx) - game.car.a;
-      const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
-      const speed = Math.abs(turn) > 0.45 ? 78 : Math.hypot(dx, dy) < 115 ? 115 : 245;
+    const cps = game.race.route.checkpoints;
+    for (let f = 0; game.race && f < 60 * 240; f++) {
+      const v = game.p.car, cp = cps[game.race.cp];
+      const ang = Math.atan2(cp.y - v.y, cp.x - v.x) - v.a, turn = Math.atan2(Math.sin(ang), Math.cos(ang));
+      const d = Math.hypot(cp.x - v.x, cp.y - v.y), sp = Math.hypot(v.vx, v.vy);
+      const want = Math.abs(turn) > .5 ? 90 : d < 220 ? 170 : 400;
       const keys = [];
-      if (game.car.speed < speed) keys.push("w");
-      if (game.car.speed > speed + 14) keys.push(" ");
-      if (Math.abs(turn) > 0.025) keys.push(turn > 0 ? "d" : "a");
+      if (sp < want) keys.push("w"); else if (sp > want + 30) keys.push("s");
+      if (Math.abs(turn) > .03) keys.push(turn > 0 ? "d" : "a");
       step(1, ...keys);
     }
-    assert.equal(game.mode, "result");
-    assert.ok(game.p.records[id] > 0 && game.p.records[id] < venue.limit);
-    assert.equal(game.p.cash, 1250 + venue.prize);
-    assert.equal(game.riding, false);
-    assert.equal(game.car.id, "starter");
-    assert.equal(game.car.x, parkedX);
+    assert.equal(game.mode, "result", "race finished");
+    assert.ok(game.S.records[id] > 0);
+    assert.equal(game.race, null);
+    assert.equal(game.p.car, null, "loaner returned");
   });
 }
 
-test("race timeout releases the loaner without awarding cash", () => {
-  const { game, step, travel } = start();
-  travel("strip");
-  step(40, "d");
-  step(60 * 56);
-  assert.equal(game.mode, "result");
-  assert.equal(game.p.cash, 1250);
-  assert.equal(game.car.id, "starter");
+test("stunt ramps launch the car and pay a unique bonus", () => {
+  const { game, world, ent, step } = start();
+  const st = world.STUNTS[0];
+  const car = ent.spawnVehicle("comet", st.x - Math.cos(st.a) * 260, st.y - Math.sin(st.a) * 260, st.a);
+  game.p.x = car.x + 20; game.p.y = car.y;
+  game.enterExit();
+  assert.equal(game.p.car, car);
+  const cash = game.p.cash;
+  let air = false;
+  for (let k = 0; k < 400 && !(air && !car.z); k++) { step(1, "w"); if (car.z > 0) air = true; }
+  step(30);
+  assert.ok(air, "went airborne");
+  assert.ok(game.S.jumps.includes(st.id));
+  assert.ok(game.p.cash > cash);
 });
 
-test("cargo persists and requires a slow vehicle at the selected stop", () => {
-  const { game, storage, travel } = start();
-  travel("dispatch");
-  game.action();
-  game.buy("dispatch", "cars");
-  assert.equal(game.p.delivery, "cars");
-  travel("cars");
-  assert.equal(game.mode, "map");
-  const restored = start(storage);
-  assert.equal(restored.game.p.delivery, "cars");
-  const location = restored.world.byId.cars;
-  // Seed a save just before unloading to isolate the arrival and double-payment rules.
-  const saveKey = "sundown-county.v1";
-  const data = JSON.parse(storage.get(saveKey));
-  Object.assign(data.p, { x: location.x, y: location.y });
-  Object.assign(data.car, { x: location.x, y: location.y });
-  data.riding = true;
-  storage.set(saveKey, JSON.stringify(data));
-  const arrival = start(storage);
-  arrival.step(5);
-  assert.equal(arrival.game.p.delivery, null);
-  assert.equal(arrival.game.p.cash, 1375);
-});
-
-test("clinic recovery charges once and leaves the player on foot", () => {
-  const { game, world, step } = start();
-  game.p.hp = 1;
-  const traffic = game.traffic.find(v => world.distance(v, game.p) < 350);
-  Object.assign(game.p, { x: traffic.x, y: traffic.y });
-  step(1);
-  assert.equal(game.p.hp, 100);
-  assert.equal(game.p.cash, 1150);
-  assert.equal(game.riding, false);
-  assert.equal(game.p.x, world.byId.clinic.x);
+test("cheats, carjacking and the taxi job", () => {
+  const { game, ent, step } = start();
+  for (const ch of "GIMMECASH") game.typeLetter(ch);
+  assert.equal(game.p.cash, 52500);
+  game.p.x = 120 * 320 + 40; game.p.y = 100 * 320 + 40;
+  const cab = ent.spawnVehicle("cab", game.p.x + 20, game.p.y, 0);
+  cab.driver = "npc";
+  game.enterExit();
+  assert.equal(game.p.car, cab, "carjacked the cab");
+  assert.ok(ent.peds.some(q => Math.hypot(q.x - cab.x, q.y - cab.y) < 40), "driver got out");
+  game.toggleTaxi();
+  step(10);
+  assert.ok(game.S.taxi && game.S.taxi.stage === "pickup", "a fare is waiting");
 });

@@ -1,12 +1,11 @@
 "use strict";
 
+/* Procedural pixel art: cached 320×320 world tiles plus dynamic sprites. */
 const Art = (() => {
-  const tiles = new Map(),
-    B = World.B;
-  const rect = (c, x, y, w, h, color) => {
-    c.fillStyle = color;
-    c.fillRect(Math.round(x), Math.round(y), w, h);
-  };
+  const W = World, B = W.B, D = Data;
+  const tiles = new Map();
+  const mk = (w, h) => { const cv = document.createElement("canvas"); cv.width = w; cv.height = h; return cv; };
+  const rect = (c, x, y, w, h, color) => { c.fillStyle = color; c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
   function poly(c, pts, color) {
     c.fillStyle = color;
     c.beginPath();
@@ -14,10 +13,10 @@ const Art = (() => {
     c.closePath();
     c.fill();
   }
-  function ellipse(c, x, y, a, b, color) {
+  function ellipse(c, x, y, a, b, color, rot = 0) {
     c.fillStyle = color;
     c.beginPath();
-    c.ellipse(x, y, a, b, 0, 0, Math.PI * 2);
+    c.ellipse(x, y, Math.max(.1, a), Math.max(.1, b), rot, 0, Math.PI * 2);
     c.fill();
   }
   function line(c, x, y, xx, yy, color, w = 1) {
@@ -28,386 +27,730 @@ const Art = (() => {
     c.lineTo(xx, yy);
     c.stroke();
   }
-  function label(c, s, x, y, size, color, align = "center") {
-    c.font = "bold " + size + "px monospace";
+  function label(c, s, x, y, size, color, align = "center", font = "monospace") {
+    c.font = "bold " + size + "px " + font;
     c.fillStyle = color;
     c.textAlign = align;
     c.fillText(s, x, y);
     c.textAlign = "left";
   }
+  function shade(hex, f) { // f in -1..1
+    const n = parseInt(hex.slice(1, 7), 16);
+    let r = n >> 16, g = n >> 8 & 255, b = n & 255;
+    const t = f < 0 ? 0 : 255, p = Math.abs(f);
+    r = Math.round((t - r) * p + r); g = Math.round((t - g) * p + g); b = Math.round((t - b) * p + b);
+    return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  }
+
+  const GROUND = { city: "#b6ab91", town: "#b5ab8b", forest: "#859263", desert: "#d5b884", beach: "#e4d2a2", airport: "#a39e8c", ocean: "#4d8f98" };
+  const GK = { lot: "#96968a", plaza: "#c7bda6", lawn: "#91a06e", yard: "#a29b88", drive: "#aaa493", path: "#cdbf9f", dirt: "#b39d76", garage: "#59605c", bay: "#4f5c5a", showfloor: "#d9d6cb", range: "#8d8a74", pitch: "#6f9757", flowers: "#6a8659", court: "#4f7f8a", canopy: "#dcd5c3", sand: "#e0cc9a" };
+  const ASPHALT = "#666966";
+
+  // ---------------------------------------------------------------- vegetation & props
   function tree(c, t) {
-    const {
-      x,
-      y,
-      s
-    } = t;
-    ellipse(c, x + 7, y + 6, s * .89, s * .39, "#37413650");
-    if (t.t === "rock") {
-      poly(c, [[x - s * .5, y + 1], [x - 3, y - 7], [x + 6, y - 6], [x + 10, y + 2], [x + 5, y + 5]], "#a98160");
-      line(c, x - 4, y - 5, x + 5, y - 5, "#dfbf88", 2);
+    const { x, y } = t, s = (t.s || 1) * 11;
+    if (t.kind === "rock") {
+      ellipse(c, x + 4, y + 4, s * .8, s * .45, "#4a42352e");
+      poly(c, [[x - s * .6, y + 2], [x - 4, y - s * .5], [x + 5, y - s * .55], [x + s * .7, y + 1], [x + 4, y + s * .45]], "#a98160");
+      poly(c, [[x - 4, y - s * .5], [x + 5, y - s * .55], [x + s * .5, y - 1], [x - 2, y - 2]], "#c49a72");
       return;
     }
-    if (t.t === "cactus") {
+    ellipse(c, x + 7, y + 6, s * .89, s * .39, "#37413650");
+    if (t.kind === "cactus") {
       rect(c, x - 2, y - 14, 5, 17, "#526a47");
       rect(c, x - 7, y - 12, 3, 7, "#6b8150");
       rect(c, x - 5, y - 7, 6, 3, "#6b8150");
       rect(c, x + 2, y - 10, 5, 3, "#516f4c");
       rect(c, x + 5, y - 15, 3, 7, "#516f4c");
+      rect(c, x - 1, y - 13, 1, 14, "#7d9661");
+      return;
+    }
+    if (t.kind === "bush") {
+      ellipse(c, x, y - 2, s * .6, s * .5, "#5d7a4a");
+      ellipse(c, x - 2, y - 4, s * .4, s * .3, "#7c9a5a");
       return;
     }
     rect(c, x - 2, y - 10, 4, 14, "#705d42");
-    if (t.t === "pine") {
+    if (t.kind === "pine") {
       for (let k = 0; k < 3; k++) {
-        const w = s * (1 - k * .21),
-          base = y - k * 7;
+        const w = s * (1 - k * .21), base = y - k * 7;
         poly(c, [[x, base - s * 1.5], [x + w, base], [x + 2, base + 3], [x - w, base]], ["#395948", "#41664e", "#517953"][k]);
         poly(c, [[x, base - s * 1.5], [x - 2, base - 1], [x - w, base]], ["#537c54", "#668957", "#78985e"][k]);
       }
       return;
     }
-    if (t.t === "round") {
+    if (t.kind === "oak") {
       ellipse(c, x, y - 6, s, s * .87, "#4d6946");
       ellipse(c, x - 3, y - 10, s * .82, s * .68, "#739052");
       ellipse(c, x - 5, y - 13, s * .46, s * .36, "#97a961");
       return;
     }
-    const cy = y - 13,
-      scale = s / 12;
+    const cy = y - 13, scale = s / 12; // palm
     for (let k = 0; k < 9; k++) {
-      const a = k * .698 + .13 * Math.sin(x + k),
-        dx = Math.cos(a) * scale,
-        dy = Math.sin(a) * scale;
+      const a = k * .698 + .13 * Math.sin(x + k), dx = Math.cos(a) * scale, dy = Math.sin(a) * scale;
       const p = (l, w) => [x + dx * l - dy * w, cy + dy * l + dx * w];
       poly(c, [p(0, 0), p(8, -4), p(14, -3), p(21, 2), p(14, 0), p(15, 2), p(9, 0), p(10, 2), p(5, 1)], k % 2 ? "#507646" : "#63884b");
       line(c, x, cy, ...p(16, -1), k % 2 ? "#829b57" : "#9ba95f", 1);
     }
     rect(c, x - 1, cy - 1, 3, 3, "#b6ad62");
   }
-  const names = {
-    foundry: "EAST FOUNDRY",
-    dispatch: "COUNTY FREIGHT",
-    sawmill: "PINEWOOD MILL",
-    station: "REDROCK FUEL",
-    motel: "PALM MOTEL",
-    threads: "THREAD SUPPLY",
-    paint: "SUNSET CUSTOMS",
-    cars: "VISTA MOTORS",
-    range: "TIN CAN ARMS",
-    clinic: "PALM CLINIC",
-    shops: "MERCADO",
-    warehouse: "WESTERN STORAGE",
-    rooms: "",
-    tower: "",
-    villa: "",
-    shed: ""
-  };
-  function building(c, b, t, n) {
-    const {
-        x,
-        y,
-        w,
-        h,
-        style
-      } = b,
-      rnd = k => World.hash(t.i, t.j, k + n * 43);
-    const cool = ["#b7b6a7", "#a6b4ab", "#c7b5a1", "#a8afb2"],
-      warm = ["#c08367", "#c79774", "#ad8274"];
-    const roof = style === "glass" ? "#88aaa0" : style === "stand" ? "#ac8b72" : style === "motel" ? "#cf9277" : style === "villa" ? warm[Math.floor(rnd(6) * 3)] : cool[Math.floor(rnd(6) * 4)];
-    poly(c, [[x + 2, y + 2], [x + w, y], [x + w + 12, y + 12], [x + w + 12, y + h + 12], [x + 12, y + h + 12], [x, y + h]], "#474c444e");
-    rect(c, x, y, w, h, "#595d56");
-    rect(c, x + 2, y + 2, w - 4, h - 4, "#c5ae8d");
-    rect(c, x + 3, y + 3, w - 6, h - 14, roof);
-    rect(c, x + 3, y + 3, w - 6, 2, "#e5d5b6");
-    rect(c, x + 4, y + 6, 2, h - 20, "#e1cdb0");
-    rect(c, x + 4, y + h - 14, w - 8, 3, "#77776b");
-    for (let k = 0; k < Math.floor(w * h / 38); k++) {
-      const a = rnd(k + 201),
-        d = rnd(k + 717);
-      rect(c, x + 7 + a * (w - 16), y + 7 + d * (h - 27), k % 3 + 1, 1, k % 2 ? "#ffffff18" : "#38382b17");
-    }
-    for (let fx = x + 9; fx < x + w - 9; fx += 16) {
-      rect(c, fx, y + h - 9, 11, 7, "#586a67");
-      rect(c, fx + 1, y + h - 8, 4, 3, "#99b8af");
-    }
-    const unit = (ux, uy) => {
-      rect(c, ux + 3, uy + 3, 17, 12, "#60685b66");
-      rect(c, ux, uy, 17, 12, "#87928a");
-      rect(c, ux, uy, 17, 2, "#dad5ba");
-      for (let k = 0; k < 4; k++) rect(c, ux + 3, uy + 3 + k * 2, 10, 1, "#5c706a");
-    };
-    if (h > 45) {
-      unit(x + 11, y + 12);
-      if (w > 115) unit(x + 31, y + 12);
-    }
-    if (style === "screen") {
-      rect(c, x + 4, y + 4, w - 8, 11, "#d8d5bd");
-      return;
-    }
-    if (style === "stand") {
-      for (let k = 0; k < 3; k++) rect(c, x + 4, y + 4 + k * 5, w - 8, 2, k % 2 ? "#9a6554" : "#d9b293");
-      return;
-    }
-    if (style === "glass") {
-      for (let k = 0; k < 8; k++) rect(c, x + 8 + k * 14, y + 7, 10, 19, "#a9c8b3");
-      return;
-    }
-    if (style === "tower") {
-      rect(c, x + 16, y + 43, w - 29, 40, "#797f76");
-      rect(c, x + 17, y + 43, w - 32, 37, "#c2b9a8");
-      for (let k = 0; k < 3; k++) rect(c, x + 20 + k * 14, y + 51, 9, 16, "#819598");
-    } else if (style === "villa" || style === "rooms") {
-      for (let sy = y + 27; sy < y + h - 16; sy += 5) line(c, x + 6, sy, x + w - 6, sy, "#7d655b4d");
-    } else {
-      const accent = {
-        foundry: "#996c4f",
-        motel: "#ad5849",
-        threads: "#ad6d78",
-        range: "#677b68",
-        cars: "#487f80",
-        paint: "#408887",
-        clinic: "#63876c",
-        shops: "#b77649"
-      }[style] || "#81897c";
-      rect(c, x + 3, y + h - 19, w - 6, 8, accent);
-      for (let ax = x + 5; ax < x + w - 6; ax += 12) rect(c, ax, y + h - 19, 5, 7, "#f0d7ad");
-      if (names[style]) {
-        const signs = style === "warehouse" ? ["WESTERN STORAGE", "COLD STORAGE", "FREIGHT CO.", "MACHINE WORKS"] : style === "shops" ? ["MERCADO", "RECORDS", "HARDWARE", "BAKERY"] : null;
-        const s = signs ? signs[Math.floor(rnd(58) * signs.length)] : names[style],
-          size = Math.min(11, (w - 14) / (s.length * .63));
-        rect(c, x + w / 2 - s.length * size * .31 - 4, y + h - 37, s.length * size * .62 + 8, 14, "#455e57");
-        label(c, s, x + w / 2, y + h - 27, size, "#ffdda5");
-      }
-    }
-  }
-  function motel(c) {
-    rect(c, 155, 154, 86, 67, "#dbc9a4");
-    rect(c, 161, 162, 72, 50, "#878b75");
-    rect(c, 163, 164, 68, 46, "#e6dcc2");
-    rect(c, 166, 167, 62, 40, "#61acab");
-    rect(c, 169, 170, 56, 34, "#75c0b8");
-    for (let k = 0; k < 12; k++) rect(c, 172 + k * 17 % 44, 175 + k * 13 % 26, 7, 1, "#b1ded0");
-    for (let k = 0; k < 3; k++) {
-      rect(c, 245, 163 + k * 18, 8, 13, "#efe6c7");
-      rect(c, 246, 165 + k * 18, 6, 7, "#af7965");
-    }
-    rect(c, 119, 175, 2, 24, "#837058");
-    rect(c, 118, 192, 4, 8, "#655e51");
-    rect(c, 105, 164, 34, 22, "#725c4d");
-    rect(c, 103, 162, 34, 22, "#ebc58c");
-    rect(c, 105, 164, 30, 18, "#b06150");
-    label(c, "PALM", 120, 172, 8, "#fff1b9");
-    label(c, "MOTEL", 120, 180, 7, "#ffe8b0");
-  }
-  function tile(t) {
-    const key = t.i + "," + t.j;
-    if (tiles.has(key)) return tiles.get(key);
-    const canvas = document.createElement("canvas");
-    canvas.width = B;
-    canvas.height = B;
-    const c = canvas.getContext("2d"),
-      {
-        i,
-        j,
-        zone
-      } = t,
-      city = zone === "city",
-      rnd = k => World.hash(i, j, k);
-    rect(c, 0, 0, B, B, city ? "#b6ab91" : zone === "forest" ? "#879365" : "#d5b884");
-    for (let k = 0; k < (city ? 570 : 850); k++) {
-      const x = rnd(k + 400) * B,
-        y = rnd(k + 1500) * B;
-      rect(c, x, y, 1 + rnd(k + 2400) * 4, 1, k % 3 === 0 ? "#f2e1b84d" : "#524e3a24");
-    }
-    if (city) {
-      rect(c, 34, 34, 252, 252, "#c7bda6");
-      for (let k = 40; k < 285; k += 14) {
-        line(c, k, 34, k, 285, "#a79e8a5c");
-        line(c, 34, k, 286, k, "#a79e8a5c");
-      }
-      rect(c, 47, 47, 226, 226, t.type === "park" ? "#91a06e" : t.type === "motel" ? "#adab94" : "#96968a");
-      if (t.type === "park") {
-        rect(c, 148, 47, 16, 227, "#c6b899");
-        rect(c, 47, 150, 226, 13, "#c6b899");
-      } else {
-        const lotsY = t.type === "motel" ? 224 : 232;
-        for (let k = 0; k < 6; k++) {
-          rect(c, 82 + k * 24, lotsY, 1, 27, "#d9cda9");
-          rect(c, 82 + k * 24, lotsY, 18, 1, "#d9cda9");
-        }
-        for (let k = 0; k < 190; k++) rect(c, 48 + rnd(k + 50) * 222, 50 + rnd(k + 823) * 220, 2, 1, "#e9e4c924");
-      }
-    }
-    const vs = [World.vroad(i, j), World.vroad(i + 1, j)],
-      hs = [World.hroad(i, j), World.hroad(i, j + 1)];
-    for (let k = 0; k < 2; k++) {
-      const s = k * B;
-      if (vs[k]) {
-        rect(c, s - 33, 0, 66, B, "#d3c6a6");
-        rect(c, s - 30, 0, 60, B, "#666966");
-      }
-      if (hs[k]) {
-        rect(c, 0, s - 33, B, 66, "#d3c6a6");
-        rect(c, 0, s - 30, B, 60, "#666966");
-      }
-    }
-    for (let k = 0; k < 2; k++) {
-      const s = k * B;
-      if (vs[k]) rect(c, s - 30, 0, 60, B, "#666966");
-      if (hs[k]) rect(c, 0, s - 30, B, 60, "#666966");
-    }
-    for (let k = 0; k < 2; k++) {
-      const s = k * B;
-      for (let n = 0; n < B; n += 24) {
-        if (vs[k] && (!hs[0] || n > 38) && (!hs[1] || n < B - 46)) rect(c, s - 1, n, 2, 12, "#d1b680");
-        if (hs[k] && (!vs[0] || n > 38) && (!vs[1] || n < B - 46)) rect(c, n, s - 1, 12, 2, "#d1b680");
-      }
-      if (city) for (const u of [38, B - 43]) {
-        for (let p = 4; p < 27; p += 6) {
-          rect(c, k ? B - p : p, u, 3, 6, "#cfcbb8");
-          rect(c, u, k ? B - p : p, 6, 3, "#cfcbb8");
-        }
-      }
-    }
-    for (let k = 0; k < 180; k++) {
-      const x = rnd(k + 3180) * B,
-        y = rnd(k + 3780) * B;
-      if (World.roadAt(i * B + x, j * B + y)) rect(c, x, y, 2, 1, k % 2 ? "#8a8a7744" : "#41494755");
-    }
-    if (t.type === "sawmill" || t.type === "station") {
-      rect(c, 48, 45, 205, 158, t.type === "station" ? "#b8aa8a" : "#aa9675");
-      for (let k = 0; k < 130; k++) rect(c, 49 + rnd(k + 70) * 201, 47 + rnd(k + 290) * 151, 3, 1, "#6c63543d");
-      t.buildings.forEach((b, n) => building(c, b, t, n));
-      if (t.type === "sawmill") {
-        for (let k = 0; k < 6; k++) {
-          rect(c, 166, 175 + k * 3, 54, 3, "#896649");
-          rect(c, 169, 175 + k * 3, 48, 1, "#c19b69");
-        }
-      } else {
-        rect(c, 95, 62, 98, 9, "#766a5c66");
-        rect(c, 91, 54, 98, 11, "#ad6953");
-        rect(c, 91, 54, 98, 3, "#ead0a0");
-        for (const x of [105, 168]) {
-          rect(c, x, 67, 6, 8, "#b06d52");
-          rect(c, x, 67, 6, 3, "#e4cca4");
-        }
-      }
-    }
-    if (city) {
-      for (const [x, y] of [[37, 37], [282, 282]]) {
+  function prop(c, p) {
+    const { x, y } = p;
+    switch (p.kind) {
+      case "pine": case "oak": case "palm": case "cactus": case "rock": case "bush": tree(c, p); return;
+      case "lamp":
         rect(c, x + 1, y + 2, 9, 3, "#54594b55");
-        rect(c, x, y - 4, 3, 8, "#56594f");
-        rect(c, x - 1, y - 6, 5, 6, "#44544e");
-        rect(c, x, y - 5, 2, 2, "#edbe70");
+        rect(c, x - 1, y - 1, 3, 3, "#56594f");
+        rect(c, x - 1, y - 7, 2, 7, "#5f6358");
+        rect(c, x - 3, y - 9, 6, 3, "#44544e");
+        rect(c, x - 1, y - 8, 2, 1, "#edbe70");
+        return;
+      case "bench": rect(c, x - 9, y - 3, 18, 6, "#6b5a45"); rect(c, x - 9, y - 3, 18, 1, "#8f7a5c"); rect(c, x - 9, y, 18, 1, "#8f7a5c"); return;
+      case "hydrant": ellipse(c, x, y, 2.5, 2.5, "#c9493a"); return;
+      case "bin": rect(c, x - 3, y - 3, 6, 6, "#3f5a4a"); rect(c, x - 3, y - 3, 6, 1, "#6b8a74"); return;
+      case "umbrella": {
+        ellipse(c, x + 5, y + 5, 12, 6, "#6b5a3a33");
+        for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; poly(c, [[x, y], [x + Math.cos(a) * 12, y + Math.sin(a) * 12], [x + Math.cos(a + .785) * 12, y + Math.sin(a + .785) * 12]], k % 2 ? p.c || "#e6735c" : "#f4efe1"); }
+        ellipse(c, x, y, 1.5, 1.5, "#4a4033");
+        return;
       }
-      if (t.type === "stadium") {
-        ellipse(c, 157, 157, 101, 62, "#b57b67");
-        ellipse(c, 157, 157, 92, 54, "#d7b49a");
-        ellipse(c, 157, 157, 90, 52, "#b57b67");
-        rect(c, 86, 117, 142, 80, "#79955e");
-        c.strokeStyle = "#d9d6ab";
-        c.strokeRect(91, 121, 132, 72);
-        line(c, 157, 121, 157, 193, "#d9d6ab");
-        c.beginPath();
-        c.arc(157, 157, 14, 0, Math.PI * 2);
-        c.stroke();
-      } else if (t.type === "drivein") {
-        for (let row = 0; row < 4; row++) for (let n = 0; n < 7; n++) {
-          rect(c, 65 + n * 28, 117 + row * 23, 15, 1, "#decc9d");
-          rect(c, 65 + n * 28, 117 + row * 23, 1, 12, "#decc9d");
-        }
-      } else if (t.type === "gardens") {
-        rect(c, 55, 115, 208, 142, "#adb28b");
-        for (let k = 0; k < 8; k++) {
-          let x = 61 + k % 4 * 50,
-            y = 123 + Math.floor(k / 4) * 67;
-          rect(c, x, y, 38, 53, "#698659");
-          for (let n = 0; n < 16; n++) rect(c, x + 3 + rnd(k * 16 + n) * 30, y + 3 + rnd(600 + k * 16 + n) * 44, 3, 3, n % 2 ? "#d0ae71" : "#c78a78");
-        }
-      } else if (t.type === "foundry") {
-        for (const x of [86, 124, 161]) {
-          ellipse(c, x + 4, 189, 15, 12, "#6d7064");
-          ellipse(c, x, 184, 14, 13, "#a9a295");
-          ellipse(c, x, 183, 9, 8, "#938e7e");
-          ellipse(c, x, 183, 4, 4, "#666d60");
-        }
+      case "towel": rect(c, x - 5, y - 9, 10, 18, p.c || "#d95f5f"); for (let k = 0; k < 3; k++) rect(c, x - 5, y - 7 + k * 6, 10, 2, "#f4efe1aa"); return;
+      case "planter": rect(c, x - 6, y - 6, 12, 12, "#8b7f6b"); ellipse(c, x, y - 1, 5, 5, "#5d7a4a"); ellipse(c, x - 1, y - 2, 3, 3, "#7c9a5a"); return;
+      case "fountain":
+        ellipse(c, x + 3, y + 3, 27, 22, "#4a42352a"); ellipse(c, x, y, 26, 22, "#b7ae9a"); ellipse(c, x, y, 22, 18, "#6fb0b4"); ellipse(c, x, y, 7, 6, "#cdc5b0"); ellipse(c, x, y, 3, 3, "#9fd3d6");
+        for (let k = 0; k < 6; k++) rect(c, x - 14 + k * 5, y - 8 + (k % 3) * 6, 3, 1, "#c6e6e2");
+        return;
+      case "chimney": ellipse(c, x + 6, y + 6, 10, 9, "#40403a40"); ellipse(c, x, y, 9, 9, "#8c7d6c"); ellipse(c, x, y, 6, 6, "#3a3632"); return;
+      case "pump": rect(c, x - 4, y - 3, 8, 6, "#c94f3c"); rect(c, x - 3, y - 2, 6, 2, "#f3e4c4"); return;
+      case "plane": plane(c, x, y, p.a); return;
+      case "wheel": {
+        ellipse(c, x + 10, y + 10, 46, 44, "#3a3a3a33");
+        c.strokeStyle = "#e6dcc8"; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 40, 0, Math.PI * 2); c.stroke();
+        for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6; line(c, x, y, x + Math.cos(a) * 40, y + Math.sin(a) * 40, "#cfc4ae", 1); rect(c, x + Math.cos(a) * 40 - 4, y + Math.sin(a) * 40 - 3, 8, 6, ["#e6735c", "#5fb3ad", "#f0c75e"][k % 3]); }
+        ellipse(c, x, y, 6, 6, "#9a8f7a");
+        return;
       }
-      if (t.type === "motel") motel(c);
-      t.buildings.forEach((b, n) => building(c, b, t, n));
-      if (j === 72 && i % 2 === 0) label(c, "PALM  BLVD", 174, 14, 7, "#dfd7c28a");
+      case "crane": rect(c, x - 140, y - 4, 160, 8, "#e0b13e"); for (let k = 0; k < 16; k++) line(c, x - 140 + k * 10, y - 4, x - 135 + k * 10, y + 4, "#a37e24"); rect(c, x - 6, y - 10, 16, 20, "#c4962c"); return;
+      case "net": line(c, x - 30, y, x + 30, y, "#f4efe1", 1); rect(c, x - 31, y - 2, 2, 4, "#6b5a45"); rect(c, x + 29, y - 2, 2, 4, "#6b5a45"); return;
+      case "stump": ellipse(c, x, y, 5, 5, "#7a5c3c"); ellipse(c, x, y, 3, 3, "#c49a6c"); return;
+      case "log": rect(c, x - 14, y - 4, 28, 8, "#7a5c3c"); rect(c, x - 14, y - 4, 28, 2, "#9a7a52"); ellipse(c, x + 14, y, 3, 4, "#c49a6c"); return;
+      case "tent": c.save(); c.translate(x, y); c.rotate(p.a || 0); poly(c, [[-12, -9], [12, -9], [14, 9], [-14, 9]], "#c96a3c"); poly(c, [[-12, -9], [12, -9], [0, 0]], "#e08a52"); line(c, -13, 0, 13, 0, "#7a3f22", 1); c.restore(); return;
     }
-    t.trees.slice().sort((a, b) => a.y - b.y).forEach(v => tree(c, v));
-    if (tiles.size >= 92) tiles.delete(tiles.keys().next().value);
-    tiles.set(key, canvas);
-    return canvas;
   }
-  function car(c, v) {
-    c.save();
-    c.translate(Math.round(v.x), Math.round(v.y));
-    c.rotate(v.a);
-    const suv = v.model === "mesa",
-      sport = v.model === "velo",
-      len = suv ? 34 : 32;
-    rect(c, -len / 2 + 2, -6, len, 16, "#363c395e");
-    for (const x of [-11, 7]) {
-      rect(c, x, -9, 6, 4, "#303533");
-      rect(c, x, 5, 6, 4, "#303533");
-    }
-    const shape = [[-16, -5], [-13, -8], [10, -8], [16, -5], [17, 4], [12, 8], [-13, 8], [-16, 5]];
-    poly(c, shape, "#454b45");
-    c.scale(.95, .90);
-    poly(c, shape, v.color);
-    rect(c, -7, -6, 14, 12, "#354d50");
-    poly(c, [[3, -6], [7, -5], [9, 5], [4, 6]], "#88b1ae");
-    rect(c, -7, -5, 3, 10, "#638785");
-    rect(c, -4, -6, suv ? 8 : 7, 12, v.color);
-    rect(c, -3, -5, 5, 1, "#f2e1bd88");
-    rect(c, 9, -5, 5, 1, "#ffffff55");
-    rect(c, 14, -5, 2, 3, "#ffedac");
-    rect(c, 14, 3, 2, 3, "#ffedac");
-    rect(c, -15, -5, 2, 3, "#ad5147");
-    rect(c, -15, 3, 2, 3, "#ad5147");
-    rect(c, -15, -2, 1, 4, "#e5dbc5");
-    if (sport) {
-      rect(c, -13, -8, 2, 16, "#414a46");
-      rect(c, 8, -1, 7, 2, "#f6d5a2");
-    }
-    if (suv) {
-      rect(c, -9, -6, 10, 2, "#4f5951");
-      rect(c, -9, 4, 10, 2, "#4f5951");
-    }
+  function plane(c, x, y, a = 0) {
+    c.save(); c.translate(x, y); c.rotate(a);
+    poly(c, [[-50, 6], [44, 6], [52, 14], [-44, 16]], "#3a3a3a22");
+    rect(c, -46, -5, 92, 10, "#eceae2");
+    ellipse(c, 46, 0, 8, 5, "#eceae2");
+    poly(c, [[-4, -5], [10, -5], [-6, -48], [-14, -48]], "#d9d6cb");
+    poly(c, [[-4, 5], [10, 5], [-6, 48], [-14, 48]], "#d9d6cb");
+    poly(c, [[-44, -2], [-38, -2], [-46, -18], [-50, -18]], "#d9d6cb");
+    poly(c, [[-44, 2], [-38, 2], [-46, 18], [-50, 18]], "#d9d6cb");
+    rect(c, -40, -1, 80, 2, "#c0533f");
+    rect(c, 40, -3, 6, 6, "#4b6a7a");
     c.restore();
   }
-  function person(c, p, player = false, time = 0) {
+
+  // ---------------------------------------------------------------- buildings
+  function shadowOf(c, b) {
+    if (!b.floors) return;
+    const s = Math.min(34, 5 + b.floors * 2.1);
+    poly(c, [[b.x + 3, b.y + 3], [b.x + b.w, b.y], [b.x + b.w + s, b.y + s], [b.x + b.w + s, b.y + b.h + s], [b.x + s, b.y + b.h + s], [b.x, b.y + b.h]], "rgba(44,46,38,.3)");
+  }
+  function sign(c, b, text, x, y, maxW) {
+    if (!text) return;
+    const size = Math.min(10, Math.max(5, (maxW - 8) / (text.length * .64)));
+    const w = Math.min(maxW, text.length * size * .64 + 8);
+    rect(c, x - w / 2, y - 7, w, 12, "#3a4f49");
+    rect(c, x - w / 2, y - 7, w, 1, "#6c8a80");
+    label(c, text, x, y + 2.5, size, "#ffdda5");
+  }
+  function roofUnits(c, x, y, n, rnd) {
+    for (let k = 0; k < n; k++) {
+      const ux = x + k * 22, uy = y + (k % 2) * 4;
+      rect(c, ux + 2, uy + 3, 16, 11, "#50574e55");
+      rect(c, ux, uy, 16, 11, "#8e9890");
+      rect(c, ux, uy, 16, 2, "#d6d3be");
+      ellipse(c, ux + 8, uy + 6, 3, 3, "#5c706a");
+    }
+  }
+  function building(c, b, L, n) {
+    const { x, y, w, h, style } = b, rnd = k => W.hash(Math.round(x), Math.round(y), k + n * 7);
+    const outline = "#545850";
+    const roof = b.roof || "#b7b6a7";
+    switch (style) {
+      case "pool": case "pond": {
+        if (style === "pool") { rect(c, x - 3, y - 3, w + 6, h + 6, "#e1dccb"); rect(c, x, y, w, h, "#4f9fa3"); rect(c, x + 2, y + 2, w - 4, h - 4, "#6fc0bd"); for (let k = 0; k < w * h / 120; k++) rect(c, x + 4 + rnd(k) * (w - 10), y + 4 + rnd(k + 50) * (h - 8), 6, 1, "#b1ded0"); }
+        else { ellipse(c, x + w / 2, y + h / 2, w / 2 + 3, h / 2 + 3, "#7b8a5a"); ellipse(c, x + w / 2, y + h / 2, w / 2, h / 2, "#5b9aa3"); ellipse(c, x + w / 2 - 6, y + h / 2 - 4, w / 3, h / 4, "#6fb0b4"); }
+        return;
+      }
+      case "container": {
+        const col = b.color || "#a8553f";
+        rect(c, x, y, w, h, shade(col, -.3)); rect(c, x + 1, y + 1, w - 2, h - 2, col);
+        for (let k = 4; k < w - 2; k += 4) rect(c, x + k, y + 1, 1, h - 2, shade(col, -.18));
+        return;
+      }
+      case "mesa": {
+        const cx = x + w / 2, cy = y + h / 2;
+        const pts = []; for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2, rr = .82 + rnd(k) * .2; pts.push([cx + Math.cos(a) * w / 2 * rr, cy + Math.sin(a) * h / 2 * rr]); }
+        poly(c, pts.map(([px, py]) => [px + 14, py + 14]), "#6a4a3044");
+        poly(c, pts, "#a0663f");
+        poly(c, pts.map(([px, py]) => [cx + (px - cx) * .82, cy + (py - cy) * .82 - 3]), "#bd7a4a");
+        poly(c, pts.map(([px, py]) => [cx + (px - cx) * .6, cy + (py - cy) * .6 - 6]), "#d18f59");
+        for (let k = 0; k < 10; k++) rect(c, x + 10 + rnd(k + 20) * (w - 20), y + 10 + rnd(k + 40) * (h - 20), 6, 1, "#e8b07a88");
+        return;
+      }
+      case "house": case "villa": case "cabin": case "ranch": case "shack": case "lifeguard": {
+        const col = style === "cabin" || style === "shack" ? "#7d5a3c" : style === "lifeguard" ? "#d9634a" : style === "ranch" ? "#b9664a" : roof;
+        rect(c, x - 1, y - 1, w + 2, h + 2, outline);
+        if (w >= h) { rect(c, x, y, w, h / 2, shade(col, .12)); rect(c, x, y + h / 2, w, h / 2, shade(col, -.12)); rect(c, x, y + h / 2 - 1, w, 2, shade(col, -.3)); }
+        else { rect(c, x, y, w / 2, h, shade(col, .12)); rect(c, x + w / 2, y, w / 2, h, shade(col, -.12)); rect(c, x + w / 2 - 1, y, 2, h, shade(col, -.3)); }
+        if (style === "cabin") for (let k = 3; k < h; k += 5) rect(c, x, y + k, w, 1, "#5b3f28");
+        else for (let k = 4; k < w - 2; k += 6) rect(c, x + k, y + 1, 1, h - 2, shade(col, -.05) + "88");
+        if (style !== "lifeguard" && style !== "shack") { rect(c, x + w * .72, y + h * .18, 6, 7, "#6b5a4a"); rect(c, x + w * .72, y + h * .18, 6, 2, "#9a8a78"); }
+        if (b.sign) sign(c, b, b.sign, x + w / 2, y + h - 6, w - 6);
+        return;
+      }
+    }
+    // flat-roofed buildings
+    const fh = Math.max(6, Math.min(16, 4 + (b.floors || 1) * 1.1));
+    rect(c, x, y, w, h, outline);
+    const wall = style === "hospital" ? "#e6e3da" : style === "precinct" ? "#c2c7cc" : style === "tower" || style === "hotel" || style === "office" ? "#b8b2a2" : "#c5ae8d";
+    rect(c, x + 1, y + h - fh, w - 2, fh - 1, wall);
+    const rf = style === "hospital" ? "#e4e5de" : roof;
+    rect(c, x + 2, y + 2, w - 4, h - fh - 2, rf);
+    rect(c, x + 2, y + 2, w - 4, 2, shade(rf, .35));
+    rect(c, x + 2, y + 4, 2, h - fh - 4, shade(rf, .25));
+    rect(c, x + 2, y + h - fh - 2, w - 4, 2, shade(rf, -.25));
+    // facade
+    const fy = y + h - fh + 2;
+    if (style === "tower" || style === "hotel" || style === "office" || style === "apartment" || style === "hospital" || style === "precinct") {
+      for (let fx = x + 5; fx < x + w - 7; fx += 8) rect(c, fx, fy, 5, fh - 5, style === "apartment" ? "#5e6f6d" : "#6f8a96");
+    } else if (style === "shop" || style === "store" || style === "diner" || style === "showroom" || style === "mall" || style === "motel") {
+      rect(c, x + 4, fy, w - 8, fh - 5, style === "showroom" ? "#9cc3c9" : "#5e7471");
+      for (let fx = x + 6; fx < x + w - 8; fx += 14) rect(c, fx, fy + 1, 6, fh - 7, "#a9c6bd");
+      if (b.awning) { for (let ax = x + 2; ax < x + w - 2; ax += 8) { rect(c, ax, y + h - 3, 4, 6, b.awning); rect(c, ax + 4, y + h - 3, 4, 6, "#f0d7ad"); } }
+    } else if (style === "garagebldg") {
+      const dw = Math.min(70, w * .5);
+      rect(c, x + w / 2 - dw / 2 - 3, fy - 2, dw + 6, fh - 1, "#e0b13e");
+      for (let k = 0; k < dw; k += 6) rect(c, x + w / 2 - dw / 2 + k, fy - 2, 3, fh - 1, "#2a2a2a");
+      rect(c, x + w / 2 - dw / 2, fy, dw, fh - 4, "#303634");
+    } else {
+      for (let fx = x + 9; fx < x + w - 14; fx += 26) { rect(c, fx, fy, 14, fh - 4, "#6a6f66"); for (let k = 0; k < fh - 4; k += 2) rect(c, fx, fy + k, 14, 1, "#7e837a"); }
+    }
+    // roofs
+    switch (style) {
+      case "tower": case "hotel": {
+        for (let gx = x + 8; gx < x + w - 8; gx += 16) rect(c, gx, y + 6, 1, h - fh - 10, shade(rf, -.12));
+        for (let gy = y + 8; gy < y + h - fh - 6; gy += 16) rect(c, x + 6, gy, w - 12, 1, shade(rf, -.12));
+        const d = b.deco || 0, cx = x + w / 2, cy = y + (h - fh) / 2;
+        if (b.spire) { for (let k = 0; k < 4; k++) rect(c, cx - 30 + k * 8, cy - 30 + k * 8, 60 - k * 16, 60 - k * 16, shade(rf, .1 * k)); ellipse(c, cx, cy, 3, 3, "#e0453a"); }
+        else if (d === 1 && w > 70) { ellipse(c, cx, cy, 22, 22, "#55605f"); ellipse(c, cx, cy, 20, 20, "#6c7775"); label(c, "H", cx, cy + 6, 16, "#e8e2c8"); c.strokeStyle = "#e8e2c8"; c.lineWidth = 1; c.beginPath(); c.arc(cx, cy, 16, 0, Math.PI * 2); c.stroke(); }
+        else if (d === 2) { ellipse(c, x + w - 24, y + 22, 10, 10, "#8a6a4a"); ellipse(c, x + w - 24, y + 22, 7, 7, "#a5835e"); roofUnits(c, x + 10, y + 12, Math.min(3, Math.floor((w - 50) / 22)), rnd); }
+        else if (d === 3) { rect(c, x + 10, y + 10, w - 20, h - fh - 22, "#7f9a64"); for (let k = 0; k < 8; k++) ellipse(c, x + 16 + rnd(k) * (w - 32), y + 16 + rnd(k + 9) * (h - fh - 32), 5, 5, "#5d7a4a"); }
+        else roofUnits(c, x + 10, y + 10, Math.min(4, Math.floor((w - 20) / 22)), rnd);
+        if (b.sign) sign(c, b, b.sign, x + w / 2, y + h - fh - 9, w - 10);
+        return;
+      }
+      case "hospital": {
+        const cx = x + w / 2, cy = y + (h - fh) / 2;
+        rect(c, cx - 5, cy - 16, 10, 32, "#d0493d"); rect(c, cx - 16, cy - 5, 32, 10, "#d0493d");
+        if (b.helipad) { const hx = x + w - 40, hy = y + 34; ellipse(c, hx, hy, 24, 24, "#55605f"); label(c, "H", hx, hy + 6, 16, "#f0e8cc"); }
+        sign(c, b, b.sign, x + w / 2, y + h - fh - 9, w - 10);
+        return;
+      }
+      case "precinct": {
+        const cx = x + w / 2, cy = y + (h - fh) / 2 - 6;
+        poly(c, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? 7 : 16; return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]; }), "#e3c15a");
+        rect(c, x + w / 2 - 34, y + h - fh - 18, 68, 13, "#2c4a7a"); label(c, "POLICE", x + w / 2, y + h - fh - 8, 10, "#f4f1e6");
+        roofUnits(c, x + 10, y + 10, 2, rnd);
+        return;
+      }
+      case "warehouse": case "factory": case "mill": case "foundry": case "hangar": case "terminal": case "mall": case "stand": case "glass": case "screen": case "garagebldg": case "showroom": {
+        if (style === "glass") { for (let k = x + 6; k < x + w - 8; k += 12) rect(c, k, y + 5, 9, h - fh - 9, "#a9c8b3"); }
+        else if (style === "stand") { for (let k = 0; k < (Math.min(w, h) - 6) / 4; k++) { if (w > h) rect(c, x + 3, y + 3 + k * 4, w - 6, 2, k % 2 ? "#9a6554" : "#d9b293"); else rect(c, x + 3 + k * 4, y + 3, 2, h - 6, k % 2 ? "#9a6554" : "#d9b293"); } }
+        else if (style === "screen") { rect(c, x + 3, y + 3, w - 6, h - fh - 4, "#efece0"); }
+        else if (style === "mall") { for (let k = x + 20; k < x + w - 30; k += 40) rect(c, k, y + 14, 22, h - fh - 28, "#9fc0c4"); roofUnits(c, x + 30, y + h - fh - 26, 4, rnd); }
+        else { for (let k = x + 4; k < x + w - 4; k += 5) rect(c, k, y + 4, 1, h - fh - 7, shade(rf, -.1)); if (w > 90 && h > 60) roofUnits(c, x + 12, y + 12, Math.min(3, Math.floor((w - 30) / 22)), rnd); }
+        if (b.sign) sign(c, b, b.sign, x + w / 2, y + h - fh - 9, w - 10);
+        return;
+      }
+      default: {
+        if (h - fh > 30 && w > 40) roofUnits(c, x + 8, y + 8, Math.min(2, Math.floor((w - 20) / 22)), rnd);
+        if (style === "apartment") { for (let k = 0; k < 3; k++) rect(c, x + w - 20, y + 8 + k * 6, 12, 1, "#f2ede0"); rect(c, x + 8, y + h - fh - 18, 14, 10, "#8a8a7c"); }
+        if (b.sign) sign(c, b, b.sign, x + w / 2, y + h - fh - 9, w - 8);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- ground
+  function groundPatch(c, g, L) {
+    const { x, y, w, h, kind } = g, rnd = k => W.hash(Math.round(x), Math.round(y), k);
+    if (kind === "stall") { rect(c, x, y, 1, h, "#e1d7b8"); return; }
+    rect(c, x, y, w, h, GK[kind] || "#999");
+    switch (kind) {
+      case "plaza": for (let k = 14; k < w; k += 14) rect(c, x + k, y, 1, h, "#b4aa93"); for (let k = 14; k < h; k += 14) rect(c, x, y + k, w, 1, "#b4aa93"); break;
+      case "lawn": for (let k = 0; k < w * h / 140; k++) rect(c, x + rnd(k) * w, y + rnd(k + 900) * h, 2, 1, k % 2 ? "#a5b47c" : "#7f915f"); break;
+      case "lot": case "yard": for (let k = 0; k < w * h / 400; k++) ellipse(c, x + rnd(k) * w, y + rnd(k + 900) * h, 3 + rnd(k + 300) * 4, 2, "#5a5a5018"); break;
+      case "dirt": for (let k = 0; k < w * h / 160; k++) rect(c, x + rnd(k) * w, y + rnd(k + 900) * h, 2, 1, "#8f7b5a55"); break;
+      case "garage":
+        rect(c, x, y, w, 6, "#e0b13e"); for (let k = 0; k < w; k += 8) rect(c, x + k, y, 4, 6, "#2a2a2a");
+        for (let k = 10; k < h; k += 4) rect(c, x + 2, y + k, w - 4, 1, "#6e7570");
+        label(c, "GARAGE", x + w / 2, y + h / 2 + 5, 9, "#f0e2bc");
+        break;
+      case "bay":
+        for (let k = 0; k < w + h; k += 10) line(c, Math.max(x, x + k - h), Math.min(y + h, y + k), Math.min(x + w, x + k), Math.max(y, y + k - w), "#3f4a48", 3);
+        rect(c, x, y, 3, h, "#e0b13e"); rect(c, x + w - 3, y, 3, h, "#e0b13e");
+        label(c, "SPRAY", x + w / 2, y + h - 10, 10, "#f2c94c");
+        break;
+      case "showfloor": for (let k = 0; k < w; k += 20) for (let m = 0; m < h; m += 20) rect(c, x + k, y + m, 19, 19, (k + m) % 40 ? "#e3e0d6" : "#d2cec2"); break;
+      case "range": for (let k = 0; k < 4; k++) { rect(c, x + 4, y + 6 + k * h / 4, w - 8, 1, "#e1d7b8"); ellipse(c, x + w - 10, y + 12 + k * h / 4, 5, 5, "#e8e2c8"); ellipse(c, x + w - 10, y + 12 + k * h / 4, 2, 2, "#c9493a"); } break;
+      case "pitch":
+        for (let k = 0; k < w; k += 24) rect(c, x + k, y, 12, h, "#7aa361");
+        c.strokeStyle = "#e6e3cc"; c.lineWidth = 2; c.strokeRect(x + 8, y + 8, w - 16, h - 16); line(c, x + w / 2, y + 8, x + w / 2, y + h - 8, "#e6e3cc", 2);
+        c.beginPath(); c.arc(x + w / 2, y + h / 2, 30, 0, Math.PI * 2); c.stroke();
+        break;
+      case "flowers": for (let k = 0; k < w * h / 30; k++) rect(c, x + 2 + rnd(k) * (w - 4), y + 2 + rnd(k + 400) * (h - 4), 3, 3, ["#d0ae71", "#c78a78", "#e07aa0", "#f2e4a0"][k % 4]); break;
+      case "court": c.strokeStyle = "#e9efe8"; c.lineWidth = 1; c.strokeRect(x + 6, y + 6, w - 12, h - 12); line(c, x + w / 2, y + 4, x + w / 2, y + h - 4, "#2a2a2a", 2); break;
+      case "canopy": rect(c, x, y, w, h, "#8d8a7e"); rect(c, x + 2, y + 2, w - 4, h - 4, "#e2dccb"); rect(c, x + 2, y + 2, w - 4, 4, "#c94f3c"); break;
+    }
+  }
+
+  // ---------------------------------------------------------------- roads
+  function roads(c, i, j, urb, reg) {
+    const x0 = i * B, y0 = j * B, HW = W.HW;
+    const segs = [];
+    for (const ii of [i, i + 1]) { const cl = W.vroad(ii, j); if (cl) segs.push({ v: true, x: ii * B, y: y0, cl, ii, jj: j }); }
+    for (const jj of [j, j + 1]) { const cl = W.hroad(i, jj); if (cl) segs.push({ v: false, x: x0, y: jj * B, cl, ii: i, jj, bridge: W.bridge(i, jj) }); }
+    const nodes = [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]].map(([a, b]) => ({ a, b, h: W.nodeHW(a, b) })).filter(n => n.h);
+    if (!segs.length && !nodes.length) return;
+    const e = urb ? W.SIDEWALK : 6;
+    const ec = urb ? "#cfc6ad" : reg === "desert" ? "#c4ab7c" : reg === "beach" ? "#d6c393" : reg === "airport" ? "#8f8b7c" : "#a2a07b";
+    for (const s of segs) { const hw = HW[s.cl] + e; if (s.v) rect(c, s.x - hw, s.y, hw * 2, B, ec); else rect(c, s.x, s.y - hw, B, hw * 2, ec); }
+    for (const n of nodes) rect(c, n.a * B - n.h - e, n.b * B - n.h - e, (n.h + e) * 2, (n.h + e) * 2, ec);
+    if (urb) { // paving joints on sidewalks
+      for (const s of segs) { const hw = HW[s.cl]; for (let k = 0; k < B; k += 12) { if (s.v) { rect(c, s.x - hw - e, s.y + k, e, 1, "#bdb49b"); rect(c, s.x + hw, s.y + k, e, 1, "#bdb49b"); } else { rect(c, s.x + k, s.y - hw - e, 1, e, "#bdb49b"); rect(c, s.x + k, s.y + hw, 1, e, "#bdb49b"); } } }
+    }
+    for (const s of segs) {
+      const hw = HW[s.cl], col = s.bridge ? "#727470" : s.cl === 2 && !urb ? "#5f625f" : ASPHALT;
+      if (s.v) rect(c, s.x - hw, s.y, hw * 2, B, col); else rect(c, s.x, s.y - hw, B, hw * 2, col);
+      if (urb) { if (s.v) { rect(c, s.x - hw - 1, s.y, 1, B, "#8e8a7c"); rect(c, s.x + hw, s.y, 1, B, "#8e8a7c"); } else { rect(c, s.x, s.y - hw - 1, B, 1, "#8e8a7c"); rect(c, s.x, s.y + hw, B, 1, "#8e8a7c"); } }
+    }
+    for (const n of nodes) rect(c, n.a * B - n.h, n.b * B - n.h, n.h * 2, n.h * 2, ASPHALT);
+    // grit
+    for (let k = 0; k < 140; k++) {
+      const x = x0 + W.hash(i, j, k + 3180) * B, y = y0 + W.hash(i, j, k + 3780) * B;
+      if (W.roadAt(x, y)) rect(c, x, y, 2, 1, k % 2 ? "#8a8a7744" : "#41494755");
+    }
+    // markings
+    for (const s of segs) {
+      const hw = HW[s.cl];
+      const n1 = s.v ? [s.ii, s.jj] : [s.ii, s.jj], n2 = s.v ? [s.ii, s.jj + 1] : [s.ii + 1, s.jj];
+      const d = s.v ? 1 : 0;
+      const sk1 = W.crossHW(n1[0], n1[1], d), sk2 = W.crossHW(n2[0], n2[1], d);
+      const a = sk1 ? sk1 + 6 : 0, b = B - (sk2 ? sk2 + 6 : 0);
+      const mark = (along, across, len, wdt, col) => s.v ? rect(c, s.x + across, s.y + along, wdt, len, col) : rect(c, s.x + along, s.y + across, len, wdt, col);
+      if (s.cl === 1) { for (let t = a; t + 12 <= b; t += 24) mark(t, -1, 12, 2, "#d6bb7e"); }
+      else {
+        mark(a, -3, b - a, 2, "#d6bb7e"); mark(a, 1, b - a, 2, "#d6bb7e");
+        for (let t = a; t + 14 <= b; t += 28) { mark(t, -24, 14, 2, "#dedad0"); mark(t, 22, 14, 2, "#dedad0"); }
+        if (!urb) { mark(a, -hw + 3, b - a, 1, "#e8e4d8"); mark(a, hw - 4, b - a, 1, "#e8e4d8"); }
+      }
+      if (s.bridge) {
+        rect(c, s.x, s.y - hw - 5, B, 4, "#d5cbb0"); rect(c, s.x, s.y + hw + 1, B, 4, "#d5cbb0");
+        for (let k = 0; k < B; k += 16) { rect(c, s.x + k, s.y - hw - 6, 2, 6, "#a49b84"); rect(c, s.x + k, s.y + hw, 2, 6, "#a49b84"); }
+      }
+    }
+    // crosswalks & stop lines
+    if (urb) for (const n of nodes) {
+      if (W.branches(n.a, n.b) < 3) continue;
+      const nx = n.a * B, ny = n.b * B;
+      for (let d = 0; d < 4; d++) {
+        const cl = W.edge(n.a, n.b, d);
+        if (!cl) continue;
+        const hw = HW[cl];
+        for (let k = -hw + 4; k < hw - 4; k += 8) {
+          if (d === 0) rect(c, nx + n.h + 3, ny + k, 12, 4, "#dedad0");
+          if (d === 2) rect(c, nx - n.h - 15, ny + k, 12, 4, "#dedad0");
+          if (d === 1) rect(c, nx + k, ny + n.h + 3, 4, 12, "#dedad0");
+          if (d === 3) rect(c, nx + k, ny - n.h - 15, 4, 12, "#dedad0");
+        }
+      }
+    }
+  }
+  function runway(c, i, j) {
+    const x0 = i * B, y0 = j * B;
+    const clip = (x, y, w, h, col) => { const ax = Math.max(x, x0), ay = Math.max(y, y0), bx = Math.min(x + w, x0 + B), by = Math.min(y + h, y0 + B); if (bx > ax && by > ay) rect(c, ax, ay, bx - ax, by - ay, col); };
+    const rx = 200 * B, rw = 28.5 * B, ry = 50 * B;
+    clip(rx, ry - 66, rw, 132, "#585a5b");
+    clip(rx, ry - 62, rw, 2, "#e8e4d8"); clip(rx, ry + 60, rw, 2, "#e8e4d8");
+    for (let t = rx + 160; t < rx + rw - 160; t += 60) clip(t, ry - 2, 30, 4, "#ecebe3");
+    for (const ex of [rx + 20, rx + rw - 100]) for (let k = -54; k < 54; k += 12) clip(ex, ry + k, 80, 6, "#ecebe3");
+    const ty = 45.2 * B;
+    clip(199 * B, ty - 28, 31 * B, 56, "#6a6b68");
+    clip(199 * B, ty - 1, 31 * B, 2, "#e0b13e");
+    for (let k = 0; k < 8; k++) clip(202 * B + k * 3.5 * B, ty + 26, 22, ry - ty - 92, "#6a6b68");
+  }
+  function pier(c, p, i, j) {
+    const x0 = i * B, y0 = j * B;
+    const ax = Math.max(p.x0, x0), ay = Math.max(p.y0, y0), bx = Math.min(p.x1, x0 + B), by = Math.min(p.y1, y0 + B);
+    if (bx <= ax || by <= ay) return;
+    rect(c, ax, ay, bx - ax, by - ay, "#a58a63");
+    for (let y = Math.ceil(ay / 6) * 6; y < by; y += 6) rect(c, ax, y, bx - ax, 1, "#7d6447");
+    rect(c, p.x0, ay, 3, by - ay, "#6b5238"); rect(c, p.x1 - 3, ay, 3, by - ay, "#6b5238");
+  }
+  function ramp(c, s) {
+    c.save(); c.translate(s.x, s.y); c.rotate(s.a);
+    poly(c, [[-36, -22], [36, -22], [40, 26], [-32, 26]], "#3a3a3a33");
+    rect(c, -36, -22, 72, 44, "#8a7a62");
+    for (let k = 0; k < 6; k++) rect(c, -36 + k * 12, -22, 6, 44, "#a89676");
+    rect(c, 30, -22, 6, 44, "#e0b13e");
+    for (let k = 0; k < 44; k += 8) rect(c, 30, -22 + k, 6, 4, "#2a2a2a");
+    poly(c, [[-14, -8], [6, 0], [-14, 8]], "#f2e4c4");
+    c.restore();
+  }
+  function waterLayer(c, i, j) {
+    const x0 = i * B, y0 = j * B, g = 4, n = B / g;
+    const grid = new Uint8Array((n + 2) * (n + 2));
+    let any = false;
+    for (let a = -1; a <= n; a++) for (let b = -1; b <= n; b++) {
+      const wv = W.water(x0 + a * g + 2, y0 + b * g + 2) ? 1 : 0;
+      grid[(b + 1) * (n + 2) + a + 1] = wv;
+      any = any || wv;
+    }
+    if (!any) return;
+    const at = (a, b) => grid[(b + 1) * (n + 2) + a + 1];
+    for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
+      if (!at(a, b)) { if (at(a - 1, b) || at(a + 1, b) || at(a, b - 1) || at(a, b + 1)) rect(c, x0 + a * g, y0 + b * g, g, g, "#c9b98c"); continue; }
+      const shore = !at(a - 1, b) || !at(a + 1, b) || !at(a, b - 1) || !at(a, b + 1);
+      const deep = W.ocean(x0 + a * g, y0 + b * g) && y0 + b * g > W.coastY(x0 + a * g) + 260;
+      rect(c, x0 + a * g, y0 + b * g, g, g, shore ? "#cfe6dc" : deep ? "#4a8892" : "#5b9aa3");
+    }
+    for (let k = 0; k < 70; k++) {
+      const x = x0 + W.hash(i, j, k + 5100) * B, y = y0 + W.hash(i, j, k + 5300) * B;
+      if (W.water(x, y)) rect(c, x, y, 5 + W.hash(i, j, k) * 6, 1, "#8cc4c4");
+    }
+  }
+  const nearWater = (i, j, reg) => reg === "beach" || reg === "ocean" || Math.abs((i + .5) * B - W.riverX((j + .5) * B)) < 1.6 * B || Math.hypot((i + .5) * B - W.LAKE.x, (j + .5) * B - W.LAKE.y) < W.LAKE.r * 1.3 + B;
+
+  function tile(i, j) {
+    const key = i + "," + j;
+    let cv = tiles.get(key);
+    if (cv) return cv;
+    cv = mk(B, B);
+    const c = cv.getContext("2d");
+    const L = W.lot(i, j), reg = W.region(i, j), urb = reg === "city" || reg === "town", x0 = i * B, y0 = j * B;
+    const rnd = k => W.hash(i, j, k);
+    c.translate(-x0, -y0);
+    rect(c, x0, y0, B, B, GROUND[reg] || "#999");
+    for (let k = 0; k < (urb ? 380 : 700); k++) rect(c, x0 + rnd(k + 400) * B, y0 + rnd(k + 1500) * B, 1 + rnd(k + 2400) * 4, 1, k % 3 === 0 ? "#f2e1b84d" : "#524e3a24");
+    if (reg === "forest") for (let k = 0; k < 40; k++) ellipse(c, x0 + rnd(k + 60) * B, y0 + rnd(k + 90) * B, 8 + rnd(k) * 10, 5 + rnd(k + 7) * 6, k % 2 ? "#7a8a5a55" : "#95a06a44");
+    if (reg === "desert") for (let k = 0; k < 18; k++) ellipse(c, x0 + rnd(k + 60) * B, y0 + rnd(k + 90) * B, 14 + rnd(k) * 16, 4 + rnd(k + 7) * 4, "#c9a87266");
+    if (nearWater(i, j, reg)) waterLayer(c, i, j);
+    for (const p of W.PIERS) pier(c, p, i, j);
+    for (const g of L.ground) groundPatch(c, g, L);
+    if (reg === "airport") runway(c, i, j);
+    roads(c, i, j, urb, reg);
+    for (const s of L.ramps) ramp(c, s);
+    for (const b of L.buildings) shadowOf(c, b);
+    L.buildings.forEach((b, n) => building(c, b, L, n));
+    L.props.slice().sort((a, b) => a.y - b.y).forEach(p => prop(c, p));
+    if (tiles.size >= 140) tiles.delete(tiles.keys().next().value);
+    tiles.set(key, cv);
+    return cv;
+  }
+
+  // ---------------------------------------------------------------- vehicles
+  function car(c, v, t = 0) {
+    const M = D.vehicles[v.model] || D.vehicles.meridian;
+    const L = M.len, H = M.wid, hl = L / 2, hh = H / 2, z = v.z || 0;
+    c.save();
+    c.translate(v.x, v.y);
+    c.save();
+    c.translate(3 + z * .5, 4 + z * .5);
+    c.rotate(v.a);
+    rect(c, -hl + 1, -hh + 1, L, H, "#26282544");
+    c.restore();
+    c.rotate(v.a);
+    if (z) c.scale(1 + z / 240, 1 + z / 240);
+    const dead = v.dead, hp = v.hp / (v.maxHp || M.hp);
+    const col = dead ? "#3b3633" : v.color || "#db7053";
+    const col2 = dead ? "#2e2a28" : v.color2 || shade(col, -.28);
+    const dark = shade(col, -.35), glass = dead ? "#2a2a2a" : "#3c5458", glassHi = dead ? "#333" : "#88b1ae";
+    if (M.bike) {
+      rect(c, -hl, -1.5, L, 3, "#2a2c2b");
+      ellipse(c, hl - 3, 0, 3, 2, "#303533"); ellipse(c, -hl + 3, 0, 3, 2, "#303533");
+      poly(c, [[-6, -3], [6, -3.5], [8, 0], [6, 3.5], [-6, 3]], col);
+      rect(c, hl - 4, -3, 2, 6, "#888");
+      if (v.driver) { ellipse(c, -1, 0, 4, 5, v.riderTop || "#3a3f44"); ellipse(c, 1, 0, 3, 3, v.helmet || "#1f2226"); }
+      if (!dead) rect(c, hl - 1, -1, 2, 2, "#ffedac");
+      c.restore();
+      return;
+    }
+    // tires
+    const tw = Math.min(7, L * .2);
+    for (const x of [-hl + 4, hl - 4 - tw]) { rect(c, x, -hh - 1, tw, 3, "#232625"); rect(c, x, hh - 2, tw, 3, "#232625"); }
+    const style = M.style;
+    if (style === "truck" || style === "bus" || style === "van" || style === "medic") {
+      const cab = style === "bus" ? 0 : style === "truck" ? 14 : 12;
+      rect(c, -hl, -hh, L, H, "#3b403c");
+      if (style === "bus") {
+        rect(c, -hl + 1, -hh + 1, L - 2, H - 2, col);
+        for (let x = -hl + 6; x < hl - 8; x += 8) { rect(c, x, -hh + 1, 6, 2, glass); rect(c, x, hh - 3, 6, 2, glass); }
+        rect(c, hl - 5, -hh + 2, 3, H - 4, glass);
+        rect(c, -hl + 10, -4, 20, 8, shade(col, -.15)); rect(c, 4, -3, 14, 6, "#a7aea9");
+      } else {
+        rect(c, hl - cab, -hh + 1, cab - 1, H - 2, style === "truck" ? col : col);
+        rect(c, hl - 6, -hh + 2, 4, H - 4, glass);
+        rect(c, hl - 5, -hh + 3, 2, 3, glassHi);
+        const boxCol = style === "medic" ? "#eeece4" : style === "truck" ? (v.color2 || "#d9d6cb") : col;
+        rect(c, -hl + 1, -hh + 1, L - cab - 2, H - 2, boxCol);
+        rect(c, -hl + 1, -hh + 1, L - cab - 2, 2, shade(boxCol, .2));
+        for (let x = -hl + 6; x < hl - cab - 4; x += 8) rect(c, x, -hh + 3, 1, H - 6, shade(boxCol, -.12));
+        if (style === "medic") { rect(c, -hl + 1, -1.5, L - cab - 2, 3, "#c9493a"); rect(c, -6, -5, 3, 10, "#c9493a"); rect(c, -9.5, -1.5, 10, 3, "#c9493a"); lightbar(c, hl - cab - 4, v, t, "#e04a3a", "#e04a3a"); }
+      }
+      if (!dead) { rect(c, hl - 1, -hh + 2, 2, 3, "#ffedac"); rect(c, hl - 1, hh - 5, 2, 3, "#ffedac"); }
+      rect(c, -hl, -hh + 2, 2, 3, v.braking ? "#ff5a45" : "#ad5147"); rect(c, -hl, hh - 5, 2, 3, v.braking ? "#ff5a45" : "#ad5147");
+    } else {
+      const low = style === "super" || style === "hyper" || style === "sports";
+      const shape = style === "buggy"
+        ? [[-hl + 2, -hh + 3], [hl - 4, -hh + 2], [hl, -hh + 5], [hl, hh - 5], [hl - 4, hh - 2], [-hl + 2, hh - 3]]
+        : low ? [[-hl, -hh + 2], [-hl + 3, -hh], [hl - 8, -hh], [hl, -hh + 4], [hl, hh - 4], [hl - 8, hh], [-hl + 3, hh], [-hl, hh - 2]]
+          : [[-hl, -hh + 3], [-hl + 3, -hh], [hl - 6, -hh], [hl, -hh + 3], [hl + 1, hh - 3], [hl - 6, hh], [-hl + 3, hh], [-hl, hh - 3]];
+      poly(c, shape, "#3d423e");
+      c.save(); c.scale(.94, .88);
+      poly(c, shape, col);
+      c.restore();
+      // livery under glass
+      livery(c, v, L, H, col2);
+      if (style === "taxi") { rect(c, -hl + 2, -hh + 1, L - 4, 2, "#2a2a2a"); for (let x = -hl + 2; x < hl - 2; x += 4) rect(c, x, -hh + 1, 2, 2, "#f4efe1"); }
+      if (style === "police") { rect(c, -hl + 2, -hh + 1, L - 4, H - 2, "#f2f0ea"); rect(c, -4, -hh + 1, 12, H - 2, "#1f2a3a"); rect(c, hl - 7, -hh + 1, 6, H - 2, "#1f2a3a"); rect(c, -hl + 2, -hh + 1, 5, H - 2, "#1f2a3a"); }
+      const ws = low ? 3 : 4; // windshield
+      const roofX = low ? -6 : -8, roofW = low ? 10 : 13;
+      poly(c, [[roofX + roofW, -hh + 3], [roofX + roofW + ws + 3, -hh + 4], [roofX + roofW + ws + 4, hh - 4], [roofX + roofW, hh - 3]], glass);
+      poly(c, [[roofX + roofW + 1, -hh + 4], [roofX + roofW + ws + 2, -hh + 5], [roofX + roofW + ws + 2, -1], [roofX + roofW + 1, -1]], glassHi);
+      if (style === "pickup") {
+        rect(c, roofX - 3, -hh + 3, roofW + 3, H - 6, col);
+        rect(c, roofX - 3, -hh + 3, 2, H - 6, glass);
+        rect(c, -hl + 2, -hh + 3, roofX - 4 + hl, H - 6, shade(col, -.35));
+        rect(c, -hl + 3, -hh + 4, roofX - 6 + hl, H - 8, "#4a4a44");
+      } else if (style === "buggy") {
+        rect(c, -6, -hh + 3, 14, H - 6, "#2a2c2b");
+        line(c, -6, -hh + 3, 8, hh - 3, "#c9c9c0", 1.5); line(c, -6, hh - 3, 8, -hh + 3, "#c9c9c0", 1.5);
+        ellipse(c, 0, 0, 3, 3, v.riderTop || "#3a3f44");
+      } else {
+        rect(c, roofX - 3, -hh + 3, 3, H - 6, glass); // rear window
+        rect(c, roofX, -hh + 3, roofW, H - 6, style === "police" ? "#f2f0ea" : shade(col, .06));
+        rect(c, roofX + 1, -hh + 4, roofW - 4, 1, "#ffffff40");
+        if (style === "suv") { rect(c, roofX + 1, -hh + 4, roofW - 2, 1, "#4f5951"); rect(c, roofX + 1, hh - 5, roofW - 2, 1, "#4f5951"); }
+        if (style === "taxi") { rect(c, roofX + 3, -3, 6, 6, "#f2c94c"); rect(c, roofX + 4, -2, 4, 4, "#2a2a2a"); }
+        if (style === "police") lightbar(c, roofX + roofW / 2 - 1, v, t, "#e04a3a", "#3a7be0");
+        if (v.livery === "checker") for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) rect(c, roofX + 1 + a * 3.5, -hh + 4 + b * (H - 8) / 3, 3.5, (H - 8) / 3, (a + b) % 2 ? "#1b1c1f" : "#f4f1e6");
+        if (v.livery === "number") { ellipse(c, roofX + roofW / 2, 0, 4.5, 4.5, "#f4f1e6"); label(c, String(v.num || 7), roofX + roofW / 2, 3, 7, "#1b1c1f"); }
+      }
+      if (style === "muscle") { rect(c, roofX + roofW + ws + 6, -2, 7, 4, dark); }
+      if (style === "super" || style === "hyper") { rect(c, -hl + 1, -hh + 2, 3, H - 4, dark); rect(c, -hl + 1, -hh + 1, 2, H - 2, "#2a2c2b"); }
+      if (!dead) { rect(c, hl - 3, -hh + 2, 2, 3, "#ffedac"); rect(c, hl - 3, hh - 5, 2, 3, "#ffedac"); }
+      rect(c, -hl + 1, -hh + 2, 2, 3, v.braking ? "#ff5a45" : "#ad5147"); rect(c, -hl + 1, hh - 5, 2, 3, v.braking ? "#ff5a45" : "#ad5147");
+    }
+    if (!dead && hp < .55) { for (let k = 0; k < 5; k++) ellipse(c, -hl + 4 + W.hash(k, v.seed || 1, 3) * (L - 8), -hh + 3 + W.hash(k, v.seed || 1, 4) * (H - 6), 2.5, 1.5, "#2a2a2a55"); }
+    if (dead) for (let k = 0; k < 6; k++) ellipse(c, -hl + 4 + W.hash(k, 9, 3) * (L - 8), -hh + 3 + W.hash(k, 9, 4) * (H - 6), 3, 2, "#1a1918");
+    c.restore();
+  }
+  function lightbar(c, x, v, t, a, b) {
+    rect(c, x - 1, -6, 4, 12, "#2a2a2a");
+    const on = v.siren ? Math.sin(t * 18) > 0 : null;
+    rect(c, x, -5, 2, 5, on === null ? "#7a2a2a" : on ? "#ff5040" : "#5a2a2a");
+    rect(c, x, 0, 2, 5, on === null ? "#2a3a6a" : !on ? b === a ? "#ff5040" : "#4a90ff" : "#2a3a5a");
+  }
+  function livery(c, v, L, H, col2) {
+    const hl = L / 2, hh = H / 2;
+    switch (v.livery) {
+      case "stripes": rect(c, -hl + 1, -3, L - 2, 2, col2); rect(c, -hl + 1, 1, L - 2, 2, col2); break;
+      case "twotone": rect(c, -hl + 1, -hh + 2, L * .45, H - 4, col2); break;
+      case "flames": for (let k = 0; k < 3; k++) { const y = -hh + 3 + k * (H - 6) / 2.5; poly(c, [[hl - 2, y], [hl - 12, y - 2], [hl - 9, y + 1], [hl - 18, y + 1.5], [hl - 8, y + 3], [hl - 2, y + 2.5]], k % 2 ? "#f2c94c" : "#e06a2a"); } break;
+    }
+  }
+  function heli(c, h, t) {
+    const z = h.z || 120;
+    c.save();
+    c.translate(h.x + z * .5, h.y + z * .6);
+    c.rotate(h.a);
+    ellipse(c, 0, 0, 22, 10, "#1e201f44");
+    rect(c, -34, -2, 24, 4, "#1e201f44");
+    c.restore();
+    c.save();
+    c.translate(h.x, h.y);
+    c.rotate(h.a);
+    rect(c, -36, -2, 26, 4, "#2a3a5a");
+    rect(c, -40, -7, 6, 14, "#2a3a5a");
+    ellipse(c, 0, 0, 18, 9, "#f2f0ea");
+    ellipse(c, 6, 0, 10, 7, "#1f2a3a");
+    ellipse(c, 9, -2, 5, 3, "#88b1ae");
+    rect(c, -12, -9, 18, 2, "#2a2a2a"); rect(c, -12, 7, 18, 2, "#2a2a2a");
+    c.rotate(t * 30);
+    c.globalAlpha = .55;
+    rect(c, -32, -1.5, 64, 3, "#2a2a2a");
+    rect(c, -1.5, -32, 3, 64, "#2a2a2a");
+    c.globalAlpha = 1;
+    c.restore();
+  }
+
+  // ---------------------------------------------------------------- people
+  const item = id => D.clothesById[id] || {};
+  function person(c, p, t = 0) {
+    const look = p.look || D.defaultLook;
     c.save();
     c.translate(p.x, p.y);
-    ellipse(c, 2, 3, 6, 3, "#35453b55");
-    c.rotate(p.a || 0);
-    const step = p.moving ? Math.sin(time * 14) * 2 : 0;
-    rect(c, -4 + step, -3, 5, 3, "#344542");
-    rect(c, -4 - step, 1, 5, 3, "#344542");
-    ellipse(c, 0, 0, 4.5, 6, p.shirt || "#b56952");
-    ellipse(c, 1, -5, 2.5, 2.2, "#c99b78");
-    ellipse(c, 1, 5, 2.5, 2.2, "#c99b78");
-    ellipse(c, 1, 0, 3.8, 3.7, "#c69672");
-    ellipse(c, 0, 0, 3.3, 3.1, "#4d4035");
-    if (p.acc === "cap") {
-      rect(c, -2, -3, 6, 6, "#d6b176");
-      rect(c, 3, -2, 2, 4, "#edcd91");
+    if (p.dead) {
+      c.rotate(p.a || 0);
+      ellipse(c, 0, 0, 9, 5, (p.cop ? "#2c3e5c" : item(look.top).color) || "#777");
+      ellipse(c, 8, 0, 3.4, 3.4, look.skin);
+      rect(c, -12, -4, 6, 3, p.cop ? "#1f2a3a" : item(look.pants).color || "#3f5675");
+      rect(c, -12, 1, 6, 3, p.cop ? "#1f2a3a" : item(look.pants).color || "#3f5675");
+      c.restore();
+      return;
     }
-    if (p.acc === "scarf") rect(c, -3, -4, 2, 8, "#d05c48");
+    ellipse(c, 2, 3, 6.5, 3.5, "#35453b55");
+    c.rotate(p.a || 0);
+    const top = p.cop ? { color: "#2c3e5c", style: "tee" } : item(look.top);
+    const pants = p.cop ? { color: "#1f2a3a", style: "long" } : item(look.pants);
+    const shoes = item(look.shoes);
+    const step = p.moving ? Math.sin(t * (p.running ? 18 : 13) + (p.phase || 0)) * (p.running ? 3.2 : 2.3) : 0;
+    const legCol = pants.style === "shorts" ? look.skin : pants.color || "#3f5675";
+    rect(c, -3 + step, -4, 5, 3, legCol);
+    rect(c, -3 - step, 1, 5, 3, legCol);
+    if (pants.style === "shorts") { rect(c, -3 + step * .4, -4, 3, 3, pants.color); rect(c, -3 - step * .4, 1, 3, 3, pants.color); }
+    rect(c, 2 + step, -4, 2, 3, shoes.color || "#e9e6dc");
+    rect(c, 2 - step, 1, 2, 3, shoes.color || "#e9e6dc");
+    const ex = item(look.extra);
+    if (ex.style === "backpack") { rect(c, -7.5, -4, 4, 8, ex.color); rect(c, -7.5, -4, 4, 1, shade(ex.color, .2)); }
+    const tc = top.color || "#df9663";
+    ellipse(c, 0, 0, 4.6, 6.3, tc);
+    if (top.style === "hawaiian") for (let k = 0; k < 5; k++) ellipse(c, -2 + (k % 3) * 2, -4 + k * 2, .9, .9, top.color2);
+    if (top.style === "flannel") for (let k = -4; k < 5; k += 2) rect(c, -4, k, 8, 1, top.color2 + "aa");
+    if (top.style === "suit") { poly(c, [[3.5, -1.8], [1, 0], [3.5, 1.8]], top.color2); rect(c, 2.6, -.4, 1.4, .8, "#9a2b2b"); }
+    if (top.style === "track") { rect(c, -4, -.6, 8.5, 1.2, top.color2); }
+    if (top.style === "jacket") rect(c, 2.5, -2, 1.5, 4, shade(tc, -.3));
+    if (top.style === "hoodie") ellipse(c, -3, 0, 2.4, 3.6, shade(tc, -.15));
+    if (p.cop) { rect(c, 1, -3.5, 2, 2, "#e3c15a"); }
+    const arm = top.style === "tank" ? look.skin : top.color ? shade(tc, -.08) : "#c99b78";
+    const hold = p.weapon && p.weapon !== "fist";
+    if (hold) {
+      ellipse(c, 4, 3, 3.6, 2, arm);
+      ellipse(c, 2, -4.5, 3, 2, arm);
+      const gl = { pistol: 7, smg: 9, shotgun: 12, rifle: 13, rpg: 15, grenade: 4 }[p.weapon] || 7;
+      rect(c, 5, 1.6, gl, 2.4, p.weapon === "rpg" ? "#4a5a3a" : "#26282a");
+      if (p.weapon === "rpg") ellipse(c, 5 + gl, 2.8, 2, 2, "#6a7a4a");
+      ellipse(c, 6, 2.6, 1.4, 1.4, look.skin);
+    } else {
+      const sw = p.moving ? Math.sin(t * 13 + (p.phase || 0)) * 1.8 : 0;
+      ellipse(c, 1 - sw, -5.2, 2.8, 2.1, arm);
+      ellipse(c, 1 + sw, 5.2, 2.8, 2.1, arm);
+      if (p.punch > 0) ellipse(c, 6, 3, 2, 2, look.skin);
+    }
+    if (ex.style === "scarf") { rect(c, -2, -3.5, 3, 7, ex.color); rect(c, -6, 2, 5, 2, ex.color); }
+    if (ex.style === "chain") { c.strokeStyle = ex.color; c.lineWidth = 1; c.beginPath(); c.arc(1.6, 0, 3.2, -1.1, 1.1); c.stroke(); }
+    if (ex.style === "watch") rect(c, 0, 6, 1.6, 1.6, ex.color);
+    // head
+    ellipse(c, .8, 0, 3.6, 3.5, look.skin);
+    const hat = p.cop ? { style: "cap", color: "#1f2a3a" } : item(look.hat);
+    if (!hat.style || hat.style === "bandana") ellipse(c, -.4, 0, 3.2, 3.1, look.hair || "#3a2c22");
+    switch (hat.style) {
+      case "cap": ellipse(c, 0, 0, 3.4, 3.4, hat.color); rect(c, 2.6, -2.2, 2.6, 4.4, shade(hat.color, .15)); break;
+      case "beanie": ellipse(c, -.2, 0, 3.7, 3.6, hat.color); for (let k = -2; k <= 2; k += 2) rect(c, -3, k, 6, .7, shade(hat.color, -.2)); break;
+      case "bucket": ellipse(c, 0, 0, 5.2, 5.2, shade(hat.color, -.1)); ellipse(c, 0, 0, 3.4, 3.4, hat.color); break;
+      case "cowboy": ellipse(c, 0, 0, 7, 5.6, shade(hat.color, -.15)); ellipse(c, 0, 0, 3.4, 2.8, hat.color); rect(c, -.5, -2.8, 1, 5.6, shade(hat.color, -.35)); break;
+      case "fedora": ellipse(c, 0, 0, 5.4, 5, hat.color); ellipse(c, 0, 0, 3.6, 3.3, shade(hat.color, .12)); c.strokeStyle = "#7a2a2a"; c.lineWidth = .8; c.beginPath(); c.arc(0, 0, 3.6, 0, Math.PI * 2); c.stroke(); break;
+      case "beret": ellipse(c, -.6, .6, 3.8, 3.6, hat.color); break;
+      case "bandana": ellipse(c, -.5, 0, 3.4, 3.3, hat.color); rect(c, -5, -.8, 2, 1.6, hat.color); break;
+    }
+    const gl = item(look.glasses);
+    if (gl.style === "shades" || gl.style === "visor") rect(c, 2.8, -2.6, 1.5, 5.2, gl.color);
+    if (gl.style === "aviators") { rect(c, 3, -2.6, 1.3, 2.2, "#3a3a2a"); rect(c, 3, .4, 1.3, 2.2, "#3a3a2a"); rect(c, 2.6, -2.8, .6, 5.6, gl.color); }
+    if (gl.style === "round") { ellipse(c, 3.4, -1.4, .9, 1.2, gl.color); ellipse(c, 3.4, 1.4, .9, 1.2, gl.color); }
     c.restore();
-    if (player) {
-      poly(c, [[p.x - 3, p.y - 13], [p.x + 3, p.y - 13], [p.x, p.y - 9]], "#fff0c5");
+  }
+  // front-view paper doll for the clothes shop preview
+  function doll(c, look, w, h) {
+    c.clearRect(0, 0, w, h);
+    const s = Math.min(w / 60, h / 120), cx = w / 2;
+    c.save();
+    c.translate(cx, h * .06);
+    c.scale(s, s);
+    const top = item(look.top), pants = item(look.pants), shoes = item(look.shoes), hat = item(look.hat), gl = item(look.glasses), ex = item(look.extra);
+    ellipse(c, 0, 112, 20, 4, "#00000033");
+    const legC = pants.style === "shorts" ? look.skin : pants.color;
+    rect(c, -11, 62, 9, 44, legC); rect(c, 2, 62, 9, 44, legC);
+    if (pants.style === "shorts") { rect(c, -12, 60, 10, 20, pants.color); rect(c, 2, 60, 10, 20, pants.color); }
+    else { rect(c, -12, 58, 24, 8, pants.color); }
+    const sh = shoes.color || "#ddd";
+    rect(c, -13, 104, 12, 6, sh); rect(c, 1, 104, 12, 6, sh);
+    if (shoes.style === "boot") { rect(c, -13, 96, 11, 10, sh); rect(c, 2, 96, 11, 10, sh); }
+    if (shoes.style === "sandal") { rect(c, -13, 104, 12, 6, look.skin); rect(c, 1, 104, 12, 6, look.skin); rect(c, -13, 108, 12, 2, sh); rect(c, 1, 108, 12, 2, sh); }
+    if (ex.style === "backpack") { rect(c, -18, 26, 4, 22, ex.color); rect(c, 14, 26, 4, 22, ex.color); }
+    const tc = top.color;
+    const armC = top.style === "tank" ? look.skin : shade(tc, -.06);
+    rect(c, -22, 26, 8, 30, armC); rect(c, 14, 26, 8, 30, armC);
+    if (top.style === "tee" || top.style === "hawaiian") { rect(c, -22, 40, 8, 16, look.skin); rect(c, 14, 40, 8, 16, look.skin); }
+    ellipse(c, -18, 58, 4, 4, look.skin); ellipse(c, 18, 58, 4, 4, look.skin);
+    rect(c, -15, 24, 30, 38, tc);
+    if (top.style === "tank") { rect(c, -15, 24, 6, 6, look.skin); rect(c, 9, 24, 6, 6, look.skin); }
+    if (top.style === "hawaiian") for (let k = 0; k < 10; k++) ellipse(c, -11 + (k % 4) * 7, 29 + Math.floor(k / 4) * 10 + (k % 2) * 3, 2, 2, top.color2);
+    if (top.style === "flannel") { for (let k = 26; k < 60; k += 6) rect(c, -15, k, 30, 2, top.color2 + "99"); for (let k = -13; k < 14; k += 6) rect(c, k, 24, 2, 38, top.color2 + "66"); }
+    if (top.style === "suit") { poly(c, [[-6, 24], [0, 40], [6, 24]], top.color2); rect(c, -1.5, 26, 3, 14, "#9a2b2b"); poly(c, [[-15, 24], [-5, 24], [-1, 44], [-15, 30]], shade(tc, -.12)); poly(c, [[15, 24], [5, 24], [1, 44], [15, 30]], shade(tc, -.12)); }
+    if (top.style === "jacket") { rect(c, -2, 24, 4, 38, shade(tc, -.25)); rect(c, -15, 24, 5, 38, shade(tc, -.1)); rect(c, 10, 24, 5, 38, shade(tc, -.1)); rect(c, -3, 25, 6, 12, "#ecebe4"); }
+    if (top.style === "hoodie") { ellipse(c, 0, 25, 11, 5, shade(tc, -.15)); rect(c, -8, 44, 16, 8, shade(tc, -.1)); }
+    if (top.style === "track") { rect(c, -1, 24, 2, 38, top.color2); rect(c, -22, 26, 2, 30, top.color2); rect(c, 20, 26, 2, 30, top.color2); }
+    rect(c, -5, 18, 10, 8, look.skin);
+    ellipse(c, 0, 10, 10, 12, look.skin);
+    if (!hat.style || hat.style === "beret") { ellipse(c, 0, 2, 11, 7, look.hair); rect(c, -10, 2, 4, 10, look.hair); rect(c, 6, 2, 4, 10, look.hair); }
+    rect(c, -5, 8, 3, 2, "#2a2a2a"); rect(c, 2, 8, 3, 2, "#2a2a2a");
+    rect(c, -3, 16, 6, 1.5, "#8a4a3a");
+    switch (hat.style) {
+      case "cap": ellipse(c, 0, 1, 11, 7, hat.color); rect(c, -11, 2, 22, 4, hat.color); rect(c, -4, 4, 16, 3, shade(hat.color, .15)); break;
+      case "beanie": rect(c, -11, -4, 22, 10, hat.color); ellipse(c, 0, -4, 11, 5, hat.color); rect(c, -11, 3, 22, 3, shade(hat.color, -.2)); break;
+      case "bucket": rect(c, -10, -4, 20, 8, hat.color); rect(c, -15, 3, 30, 3, shade(hat.color, -.1)); break;
+      case "cowboy": rect(c, -9, -8, 18, 12, hat.color); rect(c, -20, 2, 40, 3, shade(hat.color, -.15)); rect(c, -9, 0, 18, 2, shade(hat.color, -.35)); break;
+      case "fedora": rect(c, -10, -6, 20, 10, hat.color); rect(c, -15, 3, 30, 3, hat.color); rect(c, -10, 0, 20, 2, "#7a2a2a"); break;
+      case "beret": ellipse(c, 3, -1, 12, 5, hat.color); break;
+      case "bandana": ellipse(c, 0, 0, 11, 6, hat.color); rect(c, -11, 0, 22, 4, hat.color); rect(c, 9, 2, 6, 3, hat.color); break;
+    }
+    if (gl.style === "shades" || gl.style === "visor") rect(c, -9, 6, 18, 5, gl.color);
+    if (gl.style === "aviators") { rect(c, -9, 6, 8, 5, "#3a3a2a"); rect(c, 1, 6, 8, 5, "#3a3a2a"); rect(c, -9, 6, 18, 1, gl.color); }
+    if (gl.style === "round") { c.strokeStyle = gl.color; c.lineWidth = 1.5; c.beginPath(); c.arc(-4.5, 9, 3.5, 0, 7); c.stroke(); c.beginPath(); c.arc(4.5, 9, 3.5, 0, 7); c.stroke(); }
+    if (ex.style === "scarf") { rect(c, -8, 18, 16, 6, ex.color); rect(c, 3, 22, 5, 14, ex.color); }
+    if (ex.style === "chain") { c.strokeStyle = ex.color; c.lineWidth = 2; c.beginPath(); c.arc(0, 22, 8, .3, Math.PI - .3); c.stroke(); }
+    if (ex.style === "watch") rect(c, -21, 52, 6, 3, ex.color);
+    c.restore();
+  }
+
+  // ---------------------------------------------------------------- pickups & icons
+  function pickup(c, p, t) {
+    const bob = Math.sin(t * 3 + p.x) * 1.5, x = p.x, y = p.y + bob;
+    ellipse(c, p.x, p.y + 7, 7, 2.5, "#00000033");
+    switch (p.kind) {
+      case "health": rect(c, x - 6, y - 6, 12, 12, "#f4f1e6"); rect(c, x - 1.5, y - 4.5, 3, 9, "#d0493d"); rect(c, x - 4.5, y - 1.5, 9, 3, "#d0493d"); break;
+      case "armor": poly(c, [[x - 6, y - 6], [x + 6, y - 6], [x + 7, y + 3], [x, y + 7], [x - 7, y + 3]], "#3a6fb0"); rect(c, x - 3, y - 3, 6, 2, "#9cc0e6"); break;
+      case "cash": rect(c, x - 7, y - 4, 14, 8, "#5f9a55"); rect(c, x - 6, y - 3, 12, 6, "#8cc47a"); label(c, "$", x, y + 3, 8, "#2f5a2a"); break;
+      case "package": rect(c, x - 6, y - 6, 12, 12, "#b8864e"); rect(c, x - 6, y - 1, 12, 2, "#e8c35a"); rect(c, x - 1, y - 6, 2, 12, "#e8c35a"); ellipse(c, x, y, 12 + Math.sin(t * 5) * 2, 12 + Math.sin(t * 5) * 2, "#ffe08a22"); break;
+      default: ellipse(c, x, y, 8, 8, "#e0b13e"); ellipse(c, x, y, 6.5, 6.5, "#f6d77a"); weaponIcon(c, p.kind, x, y, .55); break;
     }
   }
-  return {
-    rect,
-    ellipse,
-    line,
-    label,
-    poly,
-    tile,
-    car,
-    person
-  };
+  function weaponIcon(c, w, x, y, s = 1) {
+    c.save(); c.translate(x, y); c.scale(s, s);
+    const k = "#26282a";
+    switch (w) {
+      case "fist": ellipse(c, 0, 0, 7, 6, "#c99b78"); for (let n = 0; n < 4; n++) rect(c, -6 + n * 3.2, -7, 2.6, 4, "#b8876a"); break;
+      case "pistol": rect(c, -8, -4, 15, 5, k); rect(c, -7, 0, 5, 8, k); break;
+      case "smg": rect(c, -10, -4, 20, 5, k); rect(c, -4, 0, 4, 9, k); rect(c, 2, 0, 3, 6, k); rect(c, -14, -3, 4, 3, k); break;
+      case "shotgun": rect(c, -14, -3, 26, 4, k); rect(c, -16, -2, 6, 7, "#6b4a2e"); rect(c, 0, 1, 8, 3, "#6b4a2e"); break;
+      case "rifle": rect(c, -14, -3, 28, 4, k); rect(c, -16, -2, 6, 7, k); rect(c, -2, 1, 4, 8, k); rect(c, 4, -6, 6, 3, k); break;
+      case "rpg": rect(c, -15, -3, 28, 6, "#4a5a3a"); poly(c, [[13, -5], [19, 0], [13, 5]], "#6a7a4a"); rect(c, -4, 3, 3, 6, k); break;
+      case "grenade": ellipse(c, 0, 1, 6, 7, "#4a5a3a"); rect(c, -2, -8, 4, 4, k); rect(c, 2, -8, 4, 2, k); break;
+    }
+    c.restore();
+  }
+
+  return { rect, poly, ellipse, line, label, shade, tile, cached: (i, j) => tiles.get(i + "," + j), car, heli, person, doll, pickup, weaponIcon, plane, GK };
 })();

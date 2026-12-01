@@ -1,238 +1,410 @@
 "use strict";
 
+/* Camera, world rendering, lighting, radar and atlas. */
 const Scene = (() => {
-  const W = World,
-    G = Game,
-    A = Art,
-    canvas = document.querySelector("#world"),
-    c = canvas.getContext("2d", {
-      alpha: false
-    });
-  const radar = document.querySelector("#radar"),
-    rc = radar.getContext("2d");
-  let left = 0,
-    top = 0,
-    scale = 1,
-    atlasBase = null;
-  const pointToWorld = (x, y) => ({
-    x: left + x / scale,
-    y: top + y / scale
-  });
-  function marker(ctx, v, time) {
-    if (v.id === "motel") return;
-    const x = v.x,
-      y = v.y,
-      trial = !!v.route;
-    ctx.save();
-    ctx.translate(x, y);
-    if (trial) {
-      ctx.fillStyle = "#fac07736";
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 26, 19, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#ffe0a2";
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 3]);
-      ctx.lineDashOffset = -time * 10;
-      ctx.stroke();
-      ctx.setLineDash([]);
-    } else if (v.id !== "motel") {
-      ctx.strokeStyle = v.color;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 14, 8, 0, 0, Math.PI * 2);
-      ctx.stroke();
+  const W = World, G = Game, A = Art, E = Ent, D = Data, B = W.B;
+  const canvas = document.querySelector("#world"), c = canvas.getContext("2d", { alpha: false });
+  const radar = document.querySelector("#radar"), rc = radar.getContext("2d");
+  const light = document.createElement("canvas"), lc = light.getContext("2d");
+  let dpr = 1, view = { left: 0, top: 0, w: 1, h: 1, zoom: 1 };
+  const hyp = Math.hypot;
+  const REGION_COL = { city: "#b6ab91", town: "#b5ab8b", forest: "#859263", desert: "#d5b884", beach: "#e4d2a2", airport: "#a39e8c", ocean: "#4d8f98" };
+  const MAP_COL = { city: "#8d8f80", town: "#8f8e7c", forest: "#5f7655", desert: "#c2a273", beach: "#dcc893", airport: "#9a9586", ocean: "#3f7f8a" };
+
+  function toWorld(cx, cy) { return { x: view.left + cx / view.zoom, y: view.top + cy / view.zoom }; }
+
+  // ---------------------------------------------------------------- pictograms (markers, radar, map)
+  function icon(ctx, kind, x, y, s = 1, col = "#ffe1a9") {
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineWidth = 1.3;
+    const R = (a, b, w, h) => ctx.fillRect(a, b, w, h);
+    switch (kind) {
+      case "bed": case "home": ctx.beginPath(); ctx.moveTo(-5, 0); ctx.lineTo(0, -5); ctx.lineTo(5, 0); ctx.fill(); R(-4, 0, 8, 5); ctx.fillStyle = "#394a3f"; R(-1, 2, 2, 3); break;
+      case "shirt": ctx.beginPath(); ctx.moveTo(-5, -3); ctx.lineTo(-2, -5); ctx.lineTo(2, -5); ctx.lineTo(5, -3); ctx.lineTo(4, 0); ctx.lineTo(3, -1); ctx.lineTo(3, 5); ctx.lineTo(-3, 5); ctx.lineTo(-3, -1); ctx.lineTo(-4, 0); ctx.fill(); break;
+      case "spray": R(-2.5, -2, 5, 7); R(-1.5, -4, 3, 2); R(2, -5, 3, 1); R(3, -3, 2, 1); break;
+      case "target": ctx.beginPath(); ctx.arc(0, 0, 5, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(0, 0, 2, 0, 7); ctx.fill(); R(-6, -.5, 12, 1); R(-.5, -6, 1, 12); break;
+      case "car": R(-5, -1, 10, 4); R(-3, -3, 6, 2); ctx.fillStyle = "#394a3f"; R(-4, 3, 2, 1); R(2, 3, 2, 1); break;
+      case "health": R(-1.5, -5, 3, 10); R(-5, -1.5, 10, 3); break;
+      case "badge": ctx.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 2.2 : 5.5; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.fill(); break;
+      case "food": ctx.beginPath(); ctx.arc(0, -1, 5, Math.PI, 0); ctx.fill(); R(-5, 0, 10, 1.5); R(-5, 2.5, 10, 2); break;
+      case "bag": R(-4, -2, 8, 7); ctx.beginPath(); ctx.arc(0, -2, 2.5, Math.PI, 0); ctx.stroke(); ctx.fillStyle = "#394a3f"; R(-.5, 0, 1, 4); break;
+      case "box": R(-4.5, -4.5, 9, 9); ctx.fillStyle = "#394a3f"; R(-4.5, -.5, 9, 1); R(-.5, -4.5, 1, 9); break;
+      case "flag": R(-4, -5, 1.5, 10); for (let a = 0; a < 3; a++) for (let b = 0; b < 2; b++) { ctx.fillStyle = (a + b) % 2 ? "#394a3f" : col; R(-2.5 + a * 2.5, -5 + b * 2.5, 2.5, 2.5); } break;
+      case "star": ctx.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 2.2 : 5.5; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.fill(); break;
+      case "plane": R(-5, -1, 10, 2); R(-1, -5, 2, 10); R(-5, -3, 1.5, 6); break;
+      case "fuel": R(-4, -4, 6, 9); R(2, -2, 2, 1); R(3, -2, 1, 5); break;
+      default: ctx.beginPath(); ctx.arc(0, 0, 3.5, 0, 7); ctx.fill();
     }
-    const yy = -16 + Math.sin(time * 2) * 1.2;
-    A.poly(ctx, [[-7, yy - 8], [7, yy - 8], [7, yy + 3], [0, yy + 9], [-7, yy + 3]], "#394a3f");
-    if (trial) {
-      A.line(ctx, -3, yy - 5, -3, yy + 4, "#ffe5b0");
-      for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) A.rect(ctx, -2 + i * 2, yy - 5 + j * 2, 2, 2, (i + j) % 2 ? "#b47754" : "#f2dfba");
-    } else A.label(ctx, {
-      motel: "M",
-      threads: "T",
-      paint: "P",
-      cars: "V",
-      range: "◎",
-      clinic: "+",
-      dispatch: "D",
-      station: "F",
-      sawmill: "S",
-      foundry: "Y",
-      stadium: "S",
-      drivein: "★",
-      gardens: "G"
-    }[v.id], 0, yy + 2, 9, v.color);
     ctx.restore();
   }
-  function arrow(ctx, x, y, a, color, s = 1) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(a);
-    ctx.scale(s, s);
-    A.poly(ctx, [[-6, -5], [8, 0], [-6, 5], [-3, 0]], "#25392e");
-    A.poly(ctx, [[-4, -3], [5, 0], [-4, 3], [-2, 0]], color);
-    ctx.restore();
+
+  // ---------------------------------------------------------------- mini tiles (radar & map)
+  const minis = new Map();
+  function mini(i, j) {
+    const key = i + "," + j;
+    let cv = minis.get(key);
+    if (cv) return cv;
+    const S = 32, k = S / B;
+    cv = document.createElement("canvas"); cv.width = S; cv.height = S;
+    const m = cv.getContext("2d");
+    const reg = W.region(i, j);
+    m.fillStyle = MAP_COL[reg]; m.fillRect(0, 0, S, S);
+    const nearW = reg === "beach" || reg === "ocean" || Math.abs((i + .5) * B - W.riverX((j + .5) * B)) < 1.6 * B || hyp((i + .5) * B - W.LAKE.x, (j + .5) * B - W.LAKE.y) < W.LAKE.r * 1.3 + B;
+    if (nearW) { m.fillStyle = "#4f93a0"; for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) if (W.water(i * B + a * 20 + 10, j * B + b * 20 + 10)) m.fillRect(a * 2, b * 2, 2, 2); }
+    const L = W.lot(i, j);
+    m.fillStyle = reg === "forest" ? "#4f6648" : "#6c7166";
+    for (const b of L.buildings) if (b.floors) m.fillRect((b.x - i * B) * k, (b.y - j * B) * k, Math.max(1, b.w * k), Math.max(1, b.h * k));
+    m.fillStyle = "#e3dbc0";
+    const seg = (cl, v, x, y) => { const w = Math.max(1.4, W.HW[cl] * 2 * k * .9); if (v) m.fillRect(x - w / 2, y, w, S); else m.fillRect(x, y - w / 2, S, w); };
+    for (const [ii, x] of [[i, 0], [i + 1, S]]) { const cl = W.vroad(ii, j); if (cl) seg(cl, true, x, 0); }
+    for (const [jj, y] of [[j, 0], [j + 1, S]]) { const cl = W.hroad(i, jj); if (cl) seg(cl, false, 0, y); }
+    if (reg === "airport") { m.fillStyle = "#5d5f60"; const ry = 50 * B - j * B; if (Math.abs(ry - 16 / k) < 400) m.fillRect(0, (50 * B - 66 - j * B) * k, S, 132 * k); }
+    minis.set(key, cv);
+    if (minis.size > 1600) minis.delete(minis.keys().next().value);
+    return cv;
   }
-  function draw() {
-    const w = canvas.clientWidth,
-      h = canvas.clientHeight;
-    scale = w < 660 ? 1.12 : 1.48;
-    const cw = Math.max(1, Math.round(w / scale)),
-      ch = Math.max(1, Math.round(h / scale));
-    if (canvas.width !== cw || canvas.height !== ch) {
-      canvas.width = cw;
-      canvas.height = ch;
+  let base = null;
+  function baseMap() {
+    if (base) return base;
+    const s = 4, cv = document.createElement("canvas");
+    cv.width = W.cols * s; cv.height = W.rows * s;
+    const m = cv.getContext("2d");
+    const DCOL = { downtown: "#7d7f78", terrace: "#86917a", westend: "#8f8b7c", midtown: "#888a7f", palm: "#94907c", southbank: "#9c9680", foundry: "#867e70" };
+    for (let j = 0; j < W.rows; j++) for (let i = 0; i < W.cols; i++) { const r = W.region(i, j); m.fillStyle = r === "city" ? DCOL[W.cityDistrict(i, j).id] : MAP_COL[r]; m.fillRect(i * s, j * s, s, s); }
+    m.fillStyle = "#4f93a0";
+    for (let y = 0; y < W.rows * 2; y++) for (let x = 0; x < W.cols * 2; x++) if (W.water((x + .5) * B / 2, (y + .5) * B / 2)) m.fillRect(x * 2, y * 2, 2, 2);
+    for (const pass of [1, 2]) {
+      m.fillStyle = pass === 1 ? "#b9b39c" : "#efe6c8";
+      for (let j = 0; j <= W.rows; j++) for (let i = 0; i <= W.cols; i++) {
+        const v = W.vroad(i, j), h = W.hroad(i, j), urb = W.urban(W.region(Math.min(i, W.cols - 1), Math.min(j, W.rows - 1)));
+        const wid = c => c === 2 ? 2 : urb ? .6 : 1.2;
+        if (v && (pass === 2) === (v === 2 || !urb)) m.fillRect(i * s - wid(v) / 2, j * s, wid(v), s);
+        if (h && (pass === 2) === (h === 2 || !urb)) m.fillRect(i * s, j * s - wid(h) / 2, s, wid(h));
+      }
     }
-    left = Math.round(W.clamp(G.camera.x - cw / 2, 0, Math.max(0, W.width - cw)));
-    top = Math.round(W.clamp(G.camera.y - ch / 2, 0, Math.max(0, W.height - ch)));
-    c.imageSmoothingEnabled = false;
-    c.save();
-    c.translate(-left, -top);
-    W.eachNear(left + cw / 2, top + ch / 2, cw / 2 + 1, ch / 2 + 1, t => {
-      c.drawImage(A.tile(t), t.i * W.B, t.j * W.B);
-      for (const v of t.cars) if (v.id !== G.car.id && !G.spent.has(v.id)) A.car(c, v);
+    base = cv;
+    return cv;
+  }
+
+  // ---------------------------------------------------------------- lighting
+  function darkness(clock) {
+    const h = clock / 60;
+    if (h >= 7 && h < 18.5) return 0;
+    if (h >= 20.5 || h < 5) return 1;
+    if (h >= 18.5) return (h - 18.5) / 2;
+    return 1 - (h - 5) / 2;
+  }
+  function lighting(t, dark) {
+    if (light.width !== canvas.width || light.height !== canvas.height) { light.width = canvas.width; light.height = canvas.height; }
+    lc.setTransform(1, 0, 0, 1, 0, 0);
+    lc.globalCompositeOperation = "source-over";
+    lc.clearRect(0, 0, light.width, light.height);
+    lc.fillStyle = "rgba(10,16,42," + (.72 * dark).toFixed(3) + ")";
+    lc.fillRect(0, 0, light.width, light.height);
+    const z = view.zoom * dpr;
+    lc.setTransform(z, 0, 0, z, -view.left * z, -view.top * z);
+    lc.globalCompositeOperation = "destination-out";
+    const hole = (x, y, r, a = 1) => {
+      const g = lc.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, "rgba(0,0,0," + a + ")"); g.addColorStop(1, "rgba(0,0,0,0)");
+      lc.fillStyle = g; lc.beginPath(); lc.arc(x, y, r, 0, 7); lc.fill();
+    };
+    const inView = (x, y, m = 120) => x > view.left - m && x < view.left + view.w + m && y > view.top - m && y < view.top + view.h + m;
+    W.eachLotNear(view.left + view.w / 2, view.top + view.h / 2, view.w / 2 + 80, view.h / 2 + 80, L => {
+      for (const p of L.props) if (p.kind === "lamp" && inView(p.x, p.y)) hole(p.x, p.y - 8, 78, .85);
+      for (const b of L.buildings) if (b.sign && inView(b.x + b.w / 2, b.y + b.h)) hole(b.x + b.w / 2, b.y + b.h - 8, 46, .7);
+      if (L.type === "tower" || L.type === "plaza2" || L.type === "hotel" || L.type === "office") for (const b of L.buildings) for (let k = 0; k < 3; k++) { const hx = b.x + W.hash(b.x | 0, k, 2) * b.w, hy = b.y + W.hash(b.y | 0, k, 3) * b.h; if (inView(hx, hy) && W.hash(L.i, L.j, k + (Math.floor(G.clock / 90))) < .6) hole(hx, hy, 14, .55); }
     });
-    const inView = v => v.x > left - 40 && v.x < left + cw + 40 && v.y > top - 40 && v.y < top + ch + 40;
-    G.people.filter(inView).forEach(v => A.person(c, v, false, G.elapsed));
-    G.traffic.filter(inView).forEach(v => A.car(c, v));
-    A.car(c, G.car);
-    if (G.police) {
-      A.car(c, G.police);
-      A.rect(c, G.police.x - 3, G.police.y - 3, 6, 3, Math.sin(G.elapsed * 16) > 0 ? "#d67861" : "#78b6ca");
+    for (const v of W.places) if (inView(v.x, v.y)) hole(v.x, v.y, 54, .8);
+    for (const r of W.races) if (inView(r.x, r.y)) hole(r.x, r.y, 60, .9);
+    for (const v of E.vehicles) {
+      if (v.dead || !inView(v.x, v.y, 200) || (!v.driver && !v.ai)) continue;
+      const ca = Math.cos(v.a), sa = Math.sin(v.a), f = v.M.len / 2;
+      hole(v.x + ca * (f + 46), v.y + sa * (f + 46), 58, .8);
+      hole(v.x + ca * (f + 100), v.y + sa * (f + 100), 50, .45);
+      hole(v.x + ca * f, v.y + sa * f, 16, .9);
     }
-    if (G.race?.phase === "run") {
-      c.save();
-      c.globalAlpha = .7;
-      A.car(c, G.race.pace);
-      c.restore();
+    const pb = G.p.car || G.p;
+    hole(pb.x, pb.y, 46, .55);
+    for (const f of E.fx) if ((f.kind === "fire" || f.kind === "flash") && inView(f.x, f.y)) hole(f.x, f.y, f.kind === "flash" ? 40 : 50, .6);
+    for (const v of E.vehicles) if (v.burn > 0 && inView(v.x, v.y)) hole(v.x, v.y, 80, .8);
+    const h = E.heli;
+    if (h) { const tg = G.p.car || G.p; hole(tg.x + Math.sin(t) * 20, tg.y + Math.cos(t * .7) * 20, 75, .95); }
+    lc.globalCompositeOperation = "source-over";
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(light, 0, 0);
+    // additive glows
+    c.setTransform(z, 0, 0, z, -view.left * z, -view.top * z);
+    c.globalCompositeOperation = "lighter";
+    for (const v of E.vehicles) {
+      if (v.dead || !inView(v.x, v.y)) continue;
+      if (v.neon) { c.save(); c.translate(v.x, v.y); c.rotate(v.a); c.globalAlpha = .55 * dark + .15; A.ellipse(c, 0, 0, v.M.len * .7, v.M.wid * .95, v.neon); c.restore(); c.globalAlpha = 1; }
+      if (v.siren) { const on = Math.sin(t * 18) > 0; c.globalAlpha = .35 * dark + .1; A.ellipse(c, v.x, v.y, 34, 34, on ? "#ff3020" : "#2060ff"); c.globalAlpha = 1; }
+      if ((v.driver || v.ai) && dark > .2) { const ca = Math.cos(v.a), sa = Math.sin(v.a), bk = -v.M.len / 2; c.globalAlpha = .5 * dark; A.ellipse(c, v.x + ca * bk, v.y + sa * bk, 7, 7, v.braking ? "#ff4030" : "#801810"); c.globalAlpha = 1; }
     }
-    W.places.filter(inView).forEach(v => marker(c, v, G.elapsed));
-    if (!G.riding) A.person(c, G.p, true, G.elapsed);else A.poly(c, [[G.p.x - 3, G.p.y - 17], [G.p.x + 3, G.p.y - 17], [G.p.x, G.p.y - 13]], "#fff0bf");
-    G.effects.forEach(e => A.line(c, e.x + Math.cos(e.a) * 8, e.y + Math.sin(e.a) * 8, e.x + Math.cos(e.a) * e.length, e.y + Math.sin(e.a) * e.length, "#f9dc97", 2));
-    const dest = G.race?.venue.route[G.race.gate] || G.way;
-    if (dest) {
-      c.strokeStyle = "#fada8b";
-      c.lineWidth = 3;
-      c.setLineDash([6, 5]);
-      c.beginPath();
-      c.arc(dest.x, dest.y, 29, 0, Math.PI * 2);
-      c.stroke();
-      c.setLineDash([]);
-      const dx = dest.x - G.p.x,
-        dy = dest.y - G.p.y,
-        a = Math.atan2(dy, dx);
-      if (Math.hypot(dx, dy) > 43) arrow(c, G.p.x + Math.cos(a) * 32, G.p.y + Math.sin(a) * 32, a, "#ffce77", 1.45);
-    }
+    if (dark > .2) W.eachLotNear(view.left + view.w / 2, view.top + view.h / 2, view.w / 2 + 40, view.h / 2 + 40, L => { c.globalAlpha = .12 * dark; for (const p of L.props) if (p.kind === "lamp" && inView(p.x, p.y, 40)) A.ellipse(c, p.x, p.y - 6, 40, 40, "#ffc070"); c.globalAlpha = 1; });
+    c.globalCompositeOperation = "source-over";
+  }
+
+  // ---------------------------------------------------------------- world draw
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 1.6);
+    const cw = Math.max(1, Math.round(w * dpr)), ch = Math.max(1, Math.round(h * dpr));
+    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+    return { w, h };
+  }
+  function marker(v, t) {
+    const x = v.x, y = v.y;
+    c.save(); c.translate(x, y);
+    c.strokeStyle = v.color; c.lineWidth = 1.5; c.globalAlpha = .65 + Math.sin(t * 3) * .25;
+    c.beginPath(); c.ellipse(0, 0, 16, 9, 0, 0, Math.PI * 2); c.stroke();
+    c.globalAlpha = 1;
+    const yy = -22 + Math.sin(t * 2.2) * 1.6;
+    A.poly(c, [[-8, yy - 9], [8, yy - 9], [8, yy + 4], [0, yy + 10], [-8, yy + 4]], "#2b3a33");
+    A.poly(c, [[-6.5, yy - 7.5], [6.5, yy - 7.5], [6.5, yy + 3.4], [0, yy + 8.2], [-6.5, yy + 3.4]], "#394a3f");
+    icon(c, v.icon, 0, yy - 1.5, .9, v.color);
     c.restore();
   }
-  const mapColors = {
-    city: "#828774",
-    forest: "#687e5e",
-    desert: "#b99b6f"
-  };
-  function baseMap() {
-    if (atlasBase) return atlasBase;
-    const b = 6,
-      buf = document.createElement("canvas");
-    buf.width = W.cols * b;
-    buf.height = W.rows * b;
-    const z = buf.getContext("2d");
-    for (let j = 0; j < W.rows; j++) for (let i = 0; i < W.cols; i++) {
-      const x = i * b,
-        y = j * b;
-      A.rect(z, x, y, b, b, mapColors[W.biome(i, j)]);
-      if (W.vroad(i, j)) A.rect(z, x, y, i % 6 === 0 ? 1 : .45, b, "#d6cfb3");
-      if (W.hroad(i, j)) A.rect(z, x, y, b, j % 6 === 0 ? 1 : .45, "#d6cfb3");
-    }
-    atlasBase = buf;
-    return buf;
+  function raceCircle(r, t) {
+    c.save(); c.translate(r.x, r.y);
+    c.fillStyle = "#fac07730"; c.beginPath(); c.arc(0, 0, 30, 0, 7); c.fill();
+    c.strokeStyle = "#ffe0a2"; c.lineWidth = 2.5; c.setLineDash([7, 4]); c.lineDashOffset = -t * 14;
+    c.beginPath(); c.arc(0, 0, 30, 0, 7); c.stroke(); c.setLineDash([]);
+    for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) A.rect(c, -8 + a * 4, -8 + b * 4, 4, 4, (a + b) % 2 ? "#2b2b2b" : "#f4efe1");
+    const yy = -40 + Math.sin(t * 2) * 2;
+    A.poly(c, [[-9, yy - 10], [9, yy - 10], [9, yy + 4], [0, yy + 11], [-9, yy + 4]], "#2b3a33");
+    icon(c, "flag", 0, yy - 2, 1, "#ffcf7a");
+    c.restore();
   }
-  function map(ctx, w, h, cx, cy, units, mini, sel) {
-    const x0 = cx - w * units / 2,
-      y0 = cy - h * units / 2;
-    const sx = x => (x - x0) / units,
-      sy = y => (y - y0) / units;
-    ctx.fillStyle = "#344c45";
-    ctx.fillRect(0, 0, w, h);
-    if (units < 22) {
-      W.eachNear(cx, cy, w * units / 2 + W.B, h * units / 2 + W.B, t => {
-        const x = t.i * W.B,
-          y = t.j * W.B,
-          b = W.B / units;
-        ctx.fillStyle = mapColors[t.zone];
-        ctx.fillRect(sx(x), sy(y), b + 1, b + 1);
-        if (t.zone === "city") {
-          ctx.fillStyle = "#687567";
-          for (const v of t.buildings) ctx.fillRect(sx(x + v.x), sy(y + v.y), v.w / units, v.h / units);
-        }
-        ctx.fillStyle = "#d4cbae";
-        if (W.hroad(t.i, t.j)) ctx.fillRect(sx(x), sy(y), b, Math.max(1, 42 / units));
-        if (W.vroad(t.i, t.j)) ctx.fillRect(sx(x), sy(y), Math.max(1, 42 / units), b);
-      });
+  function trafficLights(t) {
+    if (view.zoom < .7) return;
+    const i0 = Math.floor(view.left / B), i1 = Math.ceil((view.left + view.w) / B), j0 = Math.floor(view.top / B), j1 = Math.ceil((view.top + view.h) / B);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      if (!E.lights(i, j)) continue;
+      const h = W.nodeHW(i, j) + 5, x = i * B, y = j * B;
+      for (const [sx, sy, d] of [[1, 1, 3], [-1, -1, 1], [-1, 1, 0], [1, -1, 2]]) {
+        if (!W.edge(i, j, d)) continue;
+        const st = E.lightState(i, j, d, G.elapsed);
+        const px = x + sx * h, py = y + sy * h;
+        A.rect(c, px - 2, py - 2, 4, 4, "#2a2e2b");
+        A.rect(c, px - 1, py - 1, 2, 2, st === "g" ? "#5ff07a" : st === "y" ? "#ffd04a" : "#ff4a3a");
+      }
+    }
+  }
+  function decals() {
+    for (const d of E.decals) {
+      if (d.x < view.left - 60 || d.x > view.left + view.w + 60 || d.y < view.top - 60 || d.y > view.top + view.h + 60) continue;
+      if (d.kind === "skid") { c.save(); c.translate(d.x, d.y); c.rotate(d.a); c.globalAlpha = Math.max(0, .35 - d.t / 80); A.rect(c, -3, -d.w / 2, 6, 3, "#222"); A.rect(c, -3, d.w / 2 - 3, 6, 3, "#222"); c.restore(); }
+      else if (d.kind === "blood") { c.globalAlpha = Math.max(0, .75 - d.t / 120); A.ellipse(c, d.x, d.y, d.r, d.r * .7, "#7a1f1a"); }
+      else if (d.kind === "scorch") { c.globalAlpha = Math.max(0, .6 - d.t / 160); A.ellipse(c, d.x, d.y, d.r, d.r * .8, "#1e1c1a"); }
+    }
+    c.globalAlpha = 1;
+  }
+  function effects(t) {
+    for (const tr of E.tracers) { c.globalAlpha = Math.min(1, tr.life * 14); A.line(c, tr.x, tr.y, tr.ex, tr.ey, "#ffe9a8", 1.2); }
+    c.globalAlpha = 1;
+    for (const pr of E.projectiles) {
+      if (pr.kind === "rocket") { c.save(); c.translate(pr.x, pr.y); c.rotate(Math.atan2(pr.vy, pr.vx)); A.rect(c, -5, -1.5, 10, 3, "#6a7a4a"); A.rect(c, -8, -1, 3, 2, "#ffb347"); c.restore(); }
+      else { A.ellipse(c, pr.x, pr.y, 3, 3, "#4a5a3a"); if (Math.sin(pr.fuse * 20) > 0) A.ellipse(c, pr.x, pr.y - 1, 1, 1, "#ff5040"); }
+    }
+    for (const f of E.fx) {
+      const k = f.life / f.max;
+      if (f.kind === "fire") { c.globalAlpha = k; A.ellipse(c, f.x, f.y, f.r * (1.4 - k * .6), f.r * (1.4 - k * .6), k > .6 ? "#fff0a0" : k > .3 ? "#ffa040" : "#c04020"); }
+      else if (f.kind === "smoke") { c.globalAlpha = k * .45; A.ellipse(c, f.x, f.y, f.r, f.r, "#3a3836"); }
+      else if (f.kind === "blood") { c.globalAlpha = k; A.rect(c, f.x, f.y, 2, 2, "#9a2a22"); }
+      else if (f.kind === "spark") { c.globalAlpha = k; A.rect(c, f.x - 1.5, f.y - 1.5, 3, 3, "#ffe08a"); }
+      else if (f.kind === "flash") { c.globalAlpha = k * 15; A.ellipse(c, f.x, f.y, 5, 4, "#fff4c0"); }
+      else if (f.kind === "ring") { c.globalAlpha = k; c.strokeStyle = "#ffe0a0"; c.lineWidth = 3; c.beginPath(); c.arc(f.x, f.y, f.r * (1 - k), 0, 7); c.stroke(); }
+    }
+    c.globalAlpha = 1;
+  }
+  function draw(t) {
+    const { w, h } = resize();
+    G.setView(w, h);
+    const z = G.cam.zoom, sh = G.cam.shake;
+    view.zoom = z; view.w = w / z; view.h = h / z;
+    view.left = G.cam.x - view.w / 2 + (sh ? (Math.random() - .5) * sh : 0);
+    view.top = G.cam.y - view.h / 2 + (sh ? (Math.random() - .5) * sh : 0);
+    const s = z * dpr;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = "#3f7f8a";
+    c.fillRect(0, 0, canvas.width, canvas.height);
+    c.setTransform(s, 0, 0, s, Math.round(-view.left * s), Math.round(-view.top * s));
+    c.imageSmoothingEnabled = false;
+    const i0 = Math.max(0, Math.floor(view.left / B)), i1 = Math.min(W.cols - 1, Math.floor((view.left + view.w) / B));
+    const j0 = Math.max(0, Math.floor(view.top / B)), j1 = Math.min(W.rows - 1, Math.floor((view.top + view.h) / B));
+    let budget = 5;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      let tile = A.cached(i, j);
+      if (!tile && budget > 0) { tile = A.tile(i, j); budget--; }
+      if (tile) c.drawImage(tile, i * B, j * B, B + .6, B + .6);
+      else { c.fillStyle = REGION_COL[W.region(i, j)]; c.fillRect(i * B, j * B, B + 1, B + 1); }
+    }
+    decals();
+    trafficLights(t);
+    const inView = (o, m = 60) => o.x > view.left - m && o.x < view.left + view.w + m && o.y > view.top - m && o.y < view.top + view.h + m;
+    for (const r of W.races) if (inView(r, 80) && !G.race) raceCircle(r, t);
+    for (const v of W.places) if (inView(v)) marker(v, t);
+    for (const pu of W.pickups) if (inView(pu) && !((G.S.taken.get(pu.id) || 0) > G.elapsed)) A.pickup(c, pu, t);
+    for (const pk of W.packages) if (inView(pk) && !G.S.packages.includes(pk.id)) A.pickup(c, { ...pk, kind: "package" }, t);
+    for (const dr of G.S.drops) if (inView(dr)) A.pickup(c, dr, t);
+    const ground = [], air = [];
+    for (const v of E.vehicles) if (inView(v, 80)) ((v.z || 0) > 3 ? air : ground).push(v);
+    for (const v of ground) A.car(c, v, t);
+    for (const p of E.peds) if (inView(p)) { if (p.dead) A.person(c, p, t); }
+    for (const p of E.peds) if (inView(p) && !p.dead) A.person(c, p, t);
+    if (!G.p.car) {
+      A.person(c, { ...G.p, weapon: G.p.cur, look: G.p.look }, t);
+      if (!G.S.cut) A.poly(c, [[G.p.x - 3, G.p.y - 15], [G.p.x + 3, G.p.y - 15], [G.p.x, G.p.y - 11]], "#fff0c5");
+    }
+    for (const v of air) A.car(c, v, t);
+    effects(t);
+    // fares, race checkpoints, gps arrow
+    const tx = G.S.taxi;
+    if (tx && tx.stage === "pickup" && tx.fare) { c.strokeStyle = "#7fe08a"; c.lineWidth = 2; c.setLineDash([5, 4]); c.beginPath(); c.arc(tx.fare.x, tx.fare.y, 22 + Math.sin(t * 4) * 3, 0, 7); c.stroke(); c.setLineDash([]); }
+    const r = G.race;
+    if (r && r.phase !== "done") {
+      const cps = r.route.checkpoints;
+      for (let k = r.cp; k < Math.min(cps.length, r.cp + 2); k++) {
+        const cp = cps[k], last = k === cps.length - 1;
+        c.globalAlpha = k === r.cp ? .9 : .4;
+        c.strokeStyle = last ? "#f4efe1" : "#ffcf6a"; c.lineWidth = k === r.cp ? 5 : 3;
+        c.beginPath(); c.arc(cp.x, cp.y, 70 + (k === r.cp ? Math.sin(t * 5) * 4 : 0), 0, 7); c.stroke();
+        if (last) for (let a = 0; a < 6; a++) for (let b = 0; b < 2; b++) A.rect(c, cp.x - 24 + a * 8, cp.y - 8 + b * 8, 8, 8, (a + b) % 2 ? "#222" : "#f4efe1");
+        c.globalAlpha = 1;
+      }
+    }
+    const nav = G.gps();
+    if (nav && !G.S.cut) {
+      const tg = nav.target, pb = G.p.car || G.p;
+      let nx = tg.x, ny = tg.y;
+      if (nav.path && nav.path.length > 2) { const q = nav.path.find((pt, k) => k > 0 && hyp(pt.x - pb.x, pt.y - pb.y) > 70) || tg; nx = q.x; ny = q.y; }
+      const a = Math.atan2(ny - pb.y, nx - pb.x), d = hyp(tg.x - pb.x, tg.y - pb.y);
+      if (d > 60) { c.save(); c.translate(pb.x + Math.cos(a) * 34, pb.y + Math.sin(a) * 34); c.rotate(a); c.scale(1.5, 1.5); A.poly(c, [[-6, -5], [8, 0], [-6, 5], [-3, 0]], "#25392e"); A.poly(c, [[-4, -3], [5, 0], [-4, 3], [-2, 0]], r ? "#ffcf6a" : "#ffe28a"); c.restore(); }
+      if (!r && (G.S.way || G.S.delivery || (tx && tx.stage === "drop"))) { c.strokeStyle = "#ffe28a"; c.lineWidth = 3; c.setLineDash([6, 5]); c.beginPath(); c.arc(tg.x, tg.y, 34, 0, 7); c.stroke(); c.setLineDash([]); }
+    }
+    if (E.heli) A.heli(c, E.heli, t);
+    // spray booth cutscene: roller door
+    const cut = G.S.cut;
+    if (cut && (cut.kind === "sprayIn" || cut.kind === "sprayOut")) {
+      const k = Math.min(1, cut.t / cut.dur), closed = cut.kind === "sprayIn" ? Math.min(1, k * 1.6) : Math.max(0, 1 - k * 1.6);
+      const L = W.lot(cut.venue.i, cut.venue.j), bay = L.ground.find(g => g.kind === "bay");
+      if (bay) {
+        A.rect(c, bay.x - 6, bay.y, bay.w + 12, bay.h * closed, "#5b6461");
+        for (let y = bay.y; y < bay.y + bay.h * closed; y += 5) A.rect(c, bay.x - 6, y, bay.w + 12, 1, "#3e4644");
+        A.rect(c, bay.x - 6, bay.y + bay.h * closed - 3, bay.w + 12, 3, "#e0b13e");
+        if (cut.kind === "sprayOut" && k < .7) for (let n = 0; n < 6; n++) A.ellipse(c, cut.x + Math.sin(t * 7 + n) * 18, cut.y + Math.cos(t * 5 + n * 2) * 22, 2, 2, "#fff8d0");
+      }
+    }
+    if (cut && cut.kind === "reveal") for (let n = 0; n < 10; n++) { const a = t * 2 + n * .63; A.ellipse(c, cut.x + Math.cos(a) * 40, cut.y + Math.sin(a) * 30, 1.6, 1.6, "#fff4c0"); }
+    // time of day
+    const dark = darkness(G.clock);
+    if (dark > .02) lighting(t, dark);
+    const dusk = Math.sin(Math.PI * Math.min(1, dark * 1.6)) * (G.clock > 720 ? 1 : .6);
+    if (dusk > .02) { c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = "rgba(255,130,60," + (.12 * dusk).toFixed(3) + ")"; c.fillRect(0, 0, canvas.width, canvas.height); }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  // ---------------------------------------------------------------- radar
+  function drawRadar(t) {
+    const size = radar.clientWidth || 150;
+    const pr = Math.min(window.devicePixelRatio || 1, 2);
+    if (radar.width !== Math.round(size * pr)) { radar.width = radar.height = Math.round(size * pr); }
+    rc.setTransform(pr, 0, 0, pr, 0, 0);
+    const R = size / 2, pb = G.p.car || G.p;
+    const sp = G.p.car ? E.speedOf(G.p.car) : 0;
+    const units = 9 + Math.min(10, sp / 45);
+    rc.clearRect(0, 0, size, size);
+    rc.save();
+    rc.beginPath(); rc.arc(R, R, R - 3, 0, 7); rc.clip();
+    rc.fillStyle = "#3f7f8a"; rc.fillRect(0, 0, size, size);
+    const x0 = pb.x - R * units, y0 = pb.y - R * units;
+    const sx = x => (x - x0) / units, sy = y => (y - y0) / units;
+    rc.imageSmoothingEnabled = false;
+    W.eachNear(pb.x, pb.y, R * units, R * units, (i, j) => rc.drawImage(mini(i, j), sx(i * B), sy(j * B), B / units + .6, B / units + .6));
+    const nav = G.gps();
+    if (nav && nav.path) {
+      rc.strokeStyle = G.race ? "#ffcf6a" : "#c78cff"; rc.lineWidth = 3; rc.lineJoin = "round";
+      rc.beginPath(); nav.path.forEach((q, k) => k ? rc.lineTo(sx(q.x), sy(q.y)) : rc.moveTo(sx(q.x), sy(q.y))); rc.stroke();
+    }
+    const blip = (x, y, kind, col, clampEdge = false) => {
+      let bx = sx(x), by = sy(y);
+      const d = hyp(bx - R, by - R);
+      if (d > R - 9) { if (!clampEdge) return; bx = R + (bx - R) / d * (R - 9); by = R + (by - R) / d * (R - 9); }
+      rc.fillStyle = "#24312a"; rc.beginPath(); rc.arc(bx, by, 6.5, 0, 7); rc.fill();
+      icon(rc, kind, bx, by, .78, col);
+    };
+    for (const v of W.places) if (v.service !== "landmark") blip(v.x, v.y, v.icon, v.color);
+    if (!G.race) for (const r of W.races) blip(r.x, r.y, "flag", "#ffcf7a");
+    for (const v of E.vehicles) if (v.ai && v.ai.kind === "cop") { const bx = sx(v.x), by = sy(v.y); if (hyp(bx - R, by - R) < R - 4) { rc.fillStyle = Math.sin(t * 10) > 0 ? "#ff4a3a" : "#4a8aff"; rc.fillRect(bx - 2.5, by - 2.5, 5, 5); } }
+    for (const q of E.peds) if (q.cop && !q.dead) { const bx = sx(q.x), by = sy(q.y); if (hyp(bx - R, by - R) < R - 4) { rc.fillStyle = "#6aa0ff"; rc.fillRect(bx - 1.5, by - 1.5, 3, 3); } }
+    if (G.race) for (const r of G.race.racers) { const bx = sx(r.v.x), by = sy(r.v.y); if (hyp(bx - R, by - R) < R - 4) { rc.fillStyle = "#f4efe1"; rc.beginPath(); rc.arc(bx, by, 2.5, 0, 7); rc.fill(); } }
+    if (nav) blip(nav.target.x, nav.target.y, G.race ? "flag" : "pin", G.race ? "#ffcf6a" : "#ffe28a", true);
+    rc.restore();
+    // player arrow
+    rc.save(); rc.translate(R, R); rc.rotate(G.p.car ? G.p.car.a : G.p.a);
+    A.poly(rc, [[-6, -5], [8, 0], [-6, 5], [-3, 0]], "#1d2621"); A.poly(rc, [[-4.5, -3.5], [6, 0], [-4.5, 3.5], [-2, 0]], "#fff7d2");
+    rc.restore();
+    // ring
+    const lvl = G.wanted.level;
+    rc.lineWidth = 4;
+    rc.strokeStyle = lvl ? (Math.sin(t * 8) > 0 ? "#d6423a" : "#3d6fd6") : "#24312a";
+    rc.beginPath(); rc.arc(R, R, R - 2, 0, 7); rc.stroke();
+    rc.fillStyle = "#f6ebd1"; rc.font = "bold 10px monospace"; rc.textAlign = "center";
+    rc.fillText("N", R, 13);
+  }
+
+  // ---------------------------------------------------------------- atlas (map screen)
+  function map(ctx, w, h, cx, cy, units, sel, t = 0) {
+    const x0 = cx - w * units / 2, y0 = cy - h * units / 2;
+    const sx = x => (x - x0) / units, sy = y => (y - y0) / units;
+    ctx.fillStyle = "#3f7f8a"; ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = units < 12;
+    if (units <= 14) {
+      const i0 = Math.max(0, Math.floor(x0 / B)), i1 = Math.min(W.cols - 1, Math.floor((x0 + w * units) / B)), j0 = Math.max(0, Math.floor(y0 / B)), j1 = Math.min(W.rows - 1, Math.floor((y0 + h * units) / B));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) ctx.drawImage(mini(i, j), sx(i * B), sy(j * B), B / units + .6, B / units + .6);
     } else {
-      const base = baseMap();
-      ctx.drawImage(base, sx(0), sy(0), W.width / units, W.height / units);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(baseMap(), sx(0), sy(0), W.width / units, W.height / units);
     }
-    const dest = G.race?.venue.route[G.race.gate] || G.way;
-    if (dest) {
-      ctx.setLineDash([4, 4]);
-      A.line(ctx, sx(G.p.x), sy(G.p.y), sx(dest.x), sy(dest.y), "#ffda88", 2);
-      ctx.setLineDash([]);
-    }
-    for (const v of W.places) {
-      if (!mini && v === sel) continue;
-      const x = sx(v.x),
-        y = sy(v.y),
-        r = v.route ? 3.5 : 2.8;
-      A.ellipse(ctx, x, y, r + 1, r + 1, "#384b40");
-      A.ellipse(ctx, x, y, r, r, v.color);
-    }
-    if (!mini && units > 65) {
-      for (const [name, i, j] of [["PINEWOOD FOREST", 22, 17], ["PALM CITY", 93, 65], ["REDROCK DESERT", 165, 128]]) {
-        const x = sx(i * W.B),
-          y = sy(j * W.B);
-        ctx.font = "bold 10px monospace";
-        const width = ctx.measureText(name).width;
-        A.rect(ctx, x - width / 2 - 4, y - 10, width + 8, 13, "#364b3cbb");
-        A.label(ctx, name, x, y, 10, "#efe5be");
+    if (units > 50) {
+      ctx.font = "bold 11px monospace"; ctx.textAlign = "center";
+      for (const [name, i, j] of [["PINEWOOD FOREST", 34, 46], ["PALM CITY", 118, 66], ["REDROCK DESERT", 222, 80], ["SUNDOWN BAY", 150, 186], ["PINECREST", 19, 58], ["DUSTWATER", 213, 90], ["AIRFIELD", 214, 38]]) {
+        const x = sx(i * B), y = sy(j * B), tw = ctx.measureText(name).width;
+        ctx.fillStyle = "#24312acc"; ctx.fillRect(x - tw / 2 - 4, y - 11, tw + 8, 15);
+        ctx.fillStyle = "#efe5be"; ctx.fillText(name, x, y);
       }
-    }
-    if (!mini && sel) {
-      const x = sx(sel.x),
-        y = sy(sel.y);
-      A.ellipse(ctx, x, y, 7, 7, "#2d4036");
-      A.ellipse(ctx, x, y, 4, 4, "#ffbe73");
-      if (x > 0 && y > 0 && x < w && y < h) {
-        const label = sel.name;
-        ctx.font = "bold 11px monospace";
-        const tw = ctx.measureText(label).width;
-        const tx = W.clamp(x + 10, 3, Math.max(3, w - tw - 12)),
-          ty = W.clamp(y - 12, 4, h - 22);
-        A.rect(ctx, tx, ty, tw + 9, 16, "#29392feb");
-        A.label(ctx, label, tx + 4, ty + 12, 11, "#ffe1a9", "left");
+      ctx.textAlign = "left";
+    } else if (units < 14) {
+      ctx.font = "bold 10px monospace"; ctx.textAlign = "center"; ctx.fillStyle = "#24312a";
+      const seen = new Set();
+      for (let j = Math.floor(y0 / B); j <= (y0 + h * units) / B; j++) for (let i = Math.floor(x0 / B); i <= (x0 + w * units) / B; i++) {
+        if ((i - W.CITY.x0) % 8 === 0 && j % 4 === 2) { const n = W.streetName(i * B, (j + .5) * B); if (n && !seen.has(n + j)) { seen.add(n + j); ctx.save(); ctx.translate(sx(i * B), sy((j + .5) * B)); ctx.rotate(-Math.PI / 2); ctx.fillText(n, 0, 3); ctx.restore(); } }
+        if ((j - W.CITY.y0) % 8 === 0 && i % 4 === 2) { const n = W.streetName((i + .5) * B, j * B); if (n) ctx.fillText(n, sx((i + .5) * B), sy(j * B) + 3); }
       }
+      ctx.textAlign = "left";
     }
-    if (mini && dest) {
-      const x = W.clamp(sx(dest.x), 5, w - 5),
-        y = W.clamp(sy(dest.y), 5, h - 5);
-      A.ellipse(ctx, x, y, 3, 3, "#ffbf61");
+    const nav = G.gps();
+    if (nav && nav.path) { ctx.strokeStyle = "#c78cff"; ctx.lineWidth = 3; ctx.beginPath(); nav.path.forEach((q, k) => k ? ctx.lineTo(sx(q.x), sy(q.y)) : ctx.moveTo(sx(q.x), sy(q.y))); ctx.stroke(); }
+    const pin = (x, y, kind, col, r = 7) => { ctx.fillStyle = "#24312a"; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); icon(ctx, kind, x, y, r / 8.5, col); };
+    for (const v of W.places) pin(sx(v.x), sy(v.y), v.icon, v.color, v === sel ? 10 : 7);
+    for (const r of W.races) pin(sx(r.x), sy(r.y), "flag", "#ffcf7a", r === sel ? 10 : 7);
+    if (G.S.way) pin(sx(G.S.way.x), sy(G.S.way.y), "pin", "#ffe28a", 6);
+    if (sel && !sel.id) pin(sx(sel.x), sy(sel.y), "pin", "#ffbe73", 8);
+    const pb = G.p.car || G.p;
+    ctx.save(); ctx.translate(sx(pb.x), sy(pb.y)); ctx.rotate(G.p.car ? G.p.car.a : G.p.a); ctx.scale(1.4, 1.4);
+    A.poly(ctx, [[-6, -5], [8, 0], [-6, 5], [-3, 0]], "#1d2621"); A.poly(ctx, [[-4.5, -3.5], [6, 0], [-4.5, 3.5], [-2, 0]], "#fff7d2");
+    ctx.restore();
+    if (sel) {
+      const x = sx(sel.x), y = sy(sel.y);
+      const label = sel.name || "Waypoint";
+      ctx.font = "bold 12px monospace";
+      const tw = ctx.measureText(label).width, tx = W.clamp(x + 12, 4, w - tw - 14), ty = W.clamp(y - 14, 4, h - 22);
+      ctx.fillStyle = "#24312aee"; ctx.fillRect(tx, ty, tw + 10, 18);
+      ctx.fillStyle = "#ffe1a9"; ctx.fillText(label, tx + 5, ty + 13);
     }
-    arrow(ctx, sx(G.p.x), sy(G.p.y), G.p.a, "#fff7d2", mini ? 1.35 : 1.25);
   }
-  function drawRadar() {
-    const w = Math.max(1, radar.clientWidth),
-      h = Math.max(1, radar.clientHeight);
-    if (radar.width !== w || radar.height !== h) {
-      radar.width = w;
-      radar.height = h;
-    }
-    map(rc, w, h, G.p.x, G.p.y, 6.8, true, null);
-  }
-  return {
-    draw,
-    drawRadar,
-    map,
-    pointToWorld
-  };
+
+  return { draw, drawRadar, map, toWorld, icon, darkness, view, baseMap };
 })();
