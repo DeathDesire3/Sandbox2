@@ -138,7 +138,10 @@ The game clock runs 1 real second = 1 game minute. Night falls from 19:30 to 06:
 | Properties | Downtown Loft, Terrace Villa, Beach House, Forest Cabin, Desert Ranch | Buyable safehouses: respawn point, save, garage |
 | St. Clare Hospital, Pinecrest and Dustwater clinics | — | Heal, respawn after WASTED |
 | Central Precinct | Downtown | Respawn after BUSTED |
-| Corner Marts and taco stands | Around the city and towns | Snacks heal. Aim a gun at the cashier to rob the register (+2★) |
+| Food: Burger Shack, Taco Loco, Dustwater Diner, marts | Around the city and towns | Each has its own menu (`Data.menus`); every item restores health (capped at 100, no buying when full). Aim a gun at the cashier to rob the register (+2★) |
+| Boon Lay / Tannery Hawker Centres | West End / by Tannery Works | Local dishes: chicken rice, nasi lemak, roti prata, satay, Hokkien mee, mee rebus, kopi, sugarcane juice |
+| Malls: Boon Lay Point, Galleria Downtown, Marina Square | West End (by Boon Lay Way) / Downtown / east of the river | Walk in for a directory of 6 shops, each with its own menu and a back button: Threadline (mall-only streetwear), Uptown Basics, Maison Lune (designer), food court on B1 (laksa, char kway teow, mala…), Kopi & Kaya, Boba Bliss, CarePlus Pharmacy (first-aid kits heal) and Trailhead Outdoor (body armor) |
+| Mosques: Masjid Al-Falah, An-Nur, Darul Aman, Al-Ikhlas, Ar-Rahman | West End, Palm, East Foundry, North Terrace, Southbank | Landmarks: white prayer hall with a domed roof, minaret, courtyard fountain and palms. Shown under Sights on the map |
 | County Dispatch | East Foundry | Freight runs, from short city hops to cross-county hauls |
 | Taxi jobs | Any taxi | Press **T** in a taxi to go on duty. Pick up fares, beat the timer |
 | Races | 9 circles | Stop in the checkered circle to start the cutscene and countdown, then race 3 rivals. Prize by place, best times saved |

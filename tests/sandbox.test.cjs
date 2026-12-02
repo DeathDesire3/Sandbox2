@@ -240,3 +240,21 @@ test("cheats, carjacking and the taxi job", () => {
   step(10);
   assert.ok(game.S.taxi && game.S.taxi.stage === "pickup", "a fare is waiting");
 });
+
+test("malls have shops to buy from, mosques stand around the city, and food heals", () => {
+  const { world, game, data } = start();
+  const malls = world.places.filter(v => v.service === "mall");
+  assert.ok(malls.length >= 3, "malls");
+  for (const m of malls) {
+    assert.ok(m.tenants.some(t => t.service === "clothes") && m.tenants.some(t => t.menu === "foodcourt"), m.id + " has fashion and a food court");
+    for (const t of m.tenants) if (t.service === "food") assert.ok(data.menus[t.menu].length, t.id + " has a menu");
+  }
+  assert.ok(world.places.filter(v => v.service === "mosque").length >= 5, "mosques");
+  assert.ok(data.clothes.some(c => c.tier === "mall"), "mall-only clothes");
+  game.p.hp = 30; game.p.cash = 50;
+  assert.equal(game.eat("hawker:1"), true);
+  assert.equal(game.p.hp, 70, "nasi lemak heals 40");
+  assert.equal(game.p.cash, 46);
+  game.p.hp = 100;
+  assert.equal(game.eat("foodcourt:0"), false, "can't eat when full");
+});

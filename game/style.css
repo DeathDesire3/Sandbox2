@@ -164,6 +164,7 @@ body.touch #hudTop .hudRow { flex-direction: column-reverse; align-items: flex-e
 .btn { border: 1px solid #f6ebd133; background: var(--panel2); border-radius: 10px; padding: 10px 16px; font-weight: 700; }
 .btn.primary { background: var(--orange); color: #241a10; border-color: transparent; }
 .btn.danger { background: #8a3a2e; border-color: #c46a5c; }
+.btn.back { padding: 6px 12px; margin: 0 0 10px; font-size: 13px; }
 .btn:disabled { opacity: .45; cursor: default; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .split { display: grid; grid-template-columns: 220px 1fr; gap: 16px; }

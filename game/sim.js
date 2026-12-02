@@ -424,6 +424,7 @@ const Game = (() => {
   }
   function openVenue(v) {
     if (v.service === "landmark") { notice(v.name + " · " + v.kind); return; }
+    if (v.service === "mosque") { notice(v.name + " · a place of prayer"); return; }
     if (v.service === "spray") {
       if (!p.car) { notice("Drive a car into the spray bay"); return; }
       if (p.car.M.bike || p.car.model === "bus" || p.car.model === "hauler") { notice("We can't fit that in the bay"); return; }
@@ -589,7 +590,17 @@ const Game = (() => {
     return true;
   }
   function heal() { if (p.hp >= 100) { notice("You're healthy"); return false; } if (!spend(60)) return false; p.hp = 100; emit("purchase", "heal"); return true; }
-  function eat(id) { const f = D.food.find(q => q.id === id); if (!f) return false; if (p.hp >= 100) { notice("You're full"); return false; } if (!spend(f.price)) return false; p.hp = Math.min(100, p.hp + f.heal); emit("purchase", "food"); return true; }
+  function eat(id) {
+    const f = D.foodById[id];
+    if (!f) return false;
+    if (p.hp >= 100) { notice("You're full — health is already 100"); return false; }
+    if (!spend(f.price)) return false;
+    const before = p.hp;
+    p.hp = Math.min(100, p.hp + f.heal);
+    notice(f.name + " · +" + Math.round(p.hp - before) + " health");
+    emit("purchase", "food");
+    return true;
+  }
   function canRob() { return !!S.venue && (S.venue.service === "mart" || S.venue.service === "food") && p.cur !== "fist" && !D.weapons[p.cur].thrown && p.weapons[p.cur] !== undefined; }
   function rob() {
     const v = S.venue;

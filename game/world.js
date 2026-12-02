@@ -110,15 +110,27 @@ const World = (() => {
 
   // ---------------------------------------------------------------- venues
   const V = (id, name, kind, service, icon, color, i, j, extra = {}) => ({ id, name, kind, service, icon, color, i, j, span: 1, ...extra });
+  // shops inside the malls (each opens its own menu from the mall directory)
+  const T = (id, name, service, kind, extra = {}) => ({ id, name, service, kind, ...extra });
+  const SHOPS = {
+    threadline: T("threadline", "Threadline", "clothes", "Streetwear & sports", { tier: "mall" }),
+    basics: T("basics", "Uptown Basics", "clothes", "Everyday clothes", { tier: "budget" }),
+    lune: T("lune", "Maison Lune", "clothes", "Designer boutique", { tier: "lux" }),
+    boba: T("boba", "Boba Bliss", "food", "Bubble tea", { menu: "bubbletea" }),
+    pharmacy: T("pharmacy", "CarePlus Pharmacy", "food", "Pharmacy · first aid", { menu: "pharmacy" }),
+    kopi: T("kopi", "Kopi & Kaya", "food", "Kopitiam cafe", { menu: "cafe" }),
+    gear: T("gear", "Trailhead Outdoor", "gear", "Outdoor & safety gear")
+  };
+  const court = name => T("foodcourt", name, "food", "Food court", { menu: "foodcourt" });
   const places = [
     V("motel", "Palm Motel", "Safehouse", "safehouse", "bed", "#ffd67c", 99, 127, { price: 0 }),
     V("threads", "Thread Supply", "Clothes & accessories", "clothes", "shirt", "#f5a9aa", 97, 127, { tier: "budget" }),
     V("paint", "Sunset Customs", "Respray & mods", "spray", "spray", "#9edacc", 101, 127),
     V("range", "Tin Can Arms", "Gun store & range", "guns", "target", "#f5a9aa", 103, 127, { range: true }),
-    V("burger", "Burger Shack", "Food", "food", "food", "#ffc27a", 105, 127),
+    V("burger", "Burger Shack", "Food", "food", "food", "#ffc27a", 105, 127, { menu: "burger" }),
     V("cars", "Vista Motors", "Car dealer", "dealer", "car", "#9edacc", 97, 135, { tier: "budget" }),
     V("hospital", "St. Clare Hospital", "Hospital", "hospital", "health", "#aadaaf", 100, 134, { span: 2 }),
-    V("mart", "Corner Mart", "Convenience store", "mart", "bag", "#ffd67c", 103, 135),
+    V("mart", "Corner Mart", "Convenience store", "mart", "bag", "#ffd67c", 103, 135, { menu: "mart" }),
     V("precinct", "Central Precinct", "Police station", "police", "badge", "#9cc0e6", 121, 95),
     V("vale", "Maison Vale", "Designer clothes", "clothes", "shirt", "#e9b6d8", 129, 95, { tier: "lux" }),
     V("loft", "Downtown Loft", "Property", "property", "home", "#ffd67c", 136, 103, { price: 60000 }),
@@ -128,23 +140,35 @@ const World = (() => {
     V("gardens", "Terrace Gardens", "Botanical gardens", "landmark", "pin", "#bcdb93", 102, 50, { span: 2 }),
     V("stadium", "Westfield Stadium", "Stadium", "landmark", "flag", "#cbda9a", 84, 100, { span: 2 }),
     V("drivein", "Starlite Drive-In", "Outdoor cinema", "landmark", "star", "#efb3a4", 86, 140, { span: 2 }),
-    V("westmart", "West End Mart", "Convenience store", "mart", "bag", "#ffd67c", 81, 119),
+    V("westmart", "West End Mart", "Convenience store", "mart", "bag", "#ffd67c", 81, 119, { menu: "mart" }),
     V("dispatch", "County Dispatch", "Freight depot", "dispatch", "box", "#ffd67c", 168, 87),
     V("riverspray", "Riverside Respray", "Respray & mods", "spray", "spray", "#9edacc", 176, 114),
     V("harbor", "Harbor Arms", "Gun store", "guns", "target", "#f5a9aa", 166, 131),
     V("yard", "East Foundry Yard", "Steelworks", "landmark", "box", "#e6b991", 180, 94, { span: 2 }),
-    V("tacos", "Taco Loco", "Food", "food", "food", "#ffc27a", 179, 114),
+    V("tacos", "Taco Loco", "Food", "food", "food", "#ffc27a", 179, 114, { menu: "tacos" }),
     V("beachhouse", "Beach House", "Property", "property", "home", "#ffd67c", 120, 167, { price: 45000 }),
     V("pier", "Sundown Pier", "Boardwalk & wheel", "landmark", "pin", "#efb3a4", 132, 170, { noLot: true, mx: 132.5 * B, my: 171.2 * B }),
     V("pinepaint", "Pinecrest Paint", "Respray & mods", "spray", "spray", "#9edacc", 17, 64),
     V("pineclinic", "Pinecrest Clinic", "Clinic", "hospital", "health", "#aadaaf", 19, 64),
     V("cabin", "Forest Cabin", "Property", "property", "home", "#ffd67c", 21, 64, { price: 12000 }),
-    V("pinemart", "Pinecrest General", "Convenience store", "mart", "bag", "#ffd67c", 16, 67),
+    V("pinemart", "Pinecrest General", "Convenience store", "mart", "bag", "#ffd67c", 16, 67, { menu: "mart" }),
     V("dusttrucks", "Dustwater Trucks", "Off-road dealer", "dealer", "car", "#e6b991", 210, 96, { tier: "offroad" }),
     V("desertarms", "Desert Arms", "Gun store", "guns", "target", "#f5a9aa", 212, 96),
     V("dustspray", "Dustwater Spray", "Respray & mods", "spray", "spray", "#9edacc", 214, 96),
     V("dustclinic", "Dustwater Clinic", "Clinic", "hospital", "health", "#aadaaf", 216, 96),
-    V("diner", "Dustwater Diner", "Food", "food", "food", "#ffc27a", 212, 99),
+    V("diner", "Dustwater Diner", "Food", "food", "food", "#ffc27a", 212, 99, { menu: "diner" }),
+    // malls: walk in for a directory of shops you can buy from
+    V("bpoint", "Boon Lay Point", "Shopping mall", "mall", "mall", "#d3b8f0", 92, 130, { span: 2, tenants: [SHOPS.threadline, SHOPS.basics, court("Boon Lay Food Court"), SHOPS.boba, SHOPS.pharmacy, SHOPS.gear] }),
+    V("galleria", "Galleria Downtown", "Shopping mall", "mall", "mall", "#d3b8f0", 132, 78, { span: 2, tenants: [SHOPS.lune, SHOPS.threadline, court("Galleria Food Hall"), SHOPS.kopi, SHOPS.boba, SHOPS.pharmacy] }),
+    V("marinasq", "Marina Square", "Shopping mall", "mall", "mall", "#d3b8f0", 158, 152, { span: 2, tenants: [SHOPS.threadline, SHOPS.basics, court("Seaside Food Court"), SHOPS.kopi, SHOPS.pharmacy, SHOPS.gear] }),
+    V("hawkerw", "Boon Lay Hawker Centre", "Hawker centre", "food", "food", "#ffc27a", 83, 128, { menu: "hawker" }),
+    V("hawkere", "Tannery Hawker Centre", "Hawker centre", "food", "food", "#ffc27a", 170, 122, { menu: "hawker" }),
+    // mosques around the city
+    V("masjid1", "Masjid Al-Falah", "Mosque", "mosque", "mosque", "#bfe3c9", 80, 108, { span: 2, dome: "#d9b44a" }),
+    V("masjid2", "Masjid An-Nur", "Mosque", "mosque", "mosque", "#bfe3c9", 114, 120, { span: 2, dome: "#4e8a62" }),
+    V("masjid3", "Masjid Darul Aman", "Mosque", "mosque", "mosque", "#bfe3c9", 178, 80, { span: 2, dome: "#3f8f95" }),
+    V("masjid4", "Masjid Al-Ikhlas", "Mosque", "mosque", "mosque", "#bfe3c9", 108, 50, { span: 2, dome: "#3f6fa8" }),
+    V("masjid5", "Masjid Ar-Rahman", "Mosque", "mosque", "mosque", "#bfe3c9", 100, 158, { span: 2, dome: "#d9b44a" }),
     V("ranch", "Desert Ranch", "Property", "property", "home", "#ffd67c", 222, 103, { price: 20000 }),
     V("sawmill", "Pinewood Sawmill", "Freight stop", "landmark", "box", "#b2d6a3", 36, 23),
     V("lodge", "Mirror Lake Lodge", "Lakeside lodge", "landmark", "pin", "#b2d6a3", 29, 23),
@@ -1202,6 +1226,29 @@ const World = (() => {
       gnd(x, y, w, hh, "lot");
       bld(x + 10, y + 10, w - 20, hh * .5, "precinct", { floors: 4, roof: "#9aa3ab", sign: "POLICE" });
       for (let k = 0; k < 3; k++) car(x + 30 + k * 40, y + hh * .5 + 50, -Math.PI / 2, "police");
+    } else if (S === "mall") {
+      gnd(x, y, w, hh, "plaza");
+      const bh = hh * .55;
+      bld(x + 24, y + 18, w - 48, bh, "mall", { floors: 5, roof: "#c9c4b6", sign });
+      gnd(x + w / 2 - 80, y + 18 + bh, 160, 30, "lot");
+      trees(6, L.district === "downtown" ? "oak" : "palm", { x: x + 20, y: y + 18 + bh + 36, w: w - 40, h: 24 });
+      parkingRow(x + 22, front - 44, w * .4, -Math.PI / 2, 12, .65);
+      parkingRow(x + w * .56, front - 44, w * .4, -Math.PI / 2, 12, .65);
+      car(x + w / 2 - 30, y + 18 + bh + 15, 0, "cab");
+    } else if (S === "mosque") {
+      gnd(x, y, w, hh, "lawn");
+      gnd(x + 24, y + 24, w - 48, hh - 60, "plaza");
+      const mw = w * .5, mh = hh * .4, mx0 = x + (w - mw) / 2, my0 = y + 44;
+      bld(mx0, my0, mw, mh, "mosque", { floors: 3, dome: v.dome, sign });
+      bld(mx0 + mw + 22, my0 - 4, 26, 26, "minaret", { floors: 10, dome: v.dome });
+      prop(x + w / 2, my0 + mh + 56, "fountain");
+      for (const fx of [.12, .88]) for (const fy of [.2, .45, .7]) prop(x + w * fx, y + hh * fy, "palm");
+      parkingRow(x + 40, front - 44, w - 80, -Math.PI / 2, 14, .3);
+    } else if (S === "food" && v.menu === "hawker") {
+      gnd(x, y, w, hh, "plaza");
+      bld(x + 18, y + 18, w - 36, hh * .5, "warehouse", { floors: 1, roof: "#b8644a", sign: "HAWKER CENTRE" });
+      for (let k = 0; k < 4; k++) prop(x + 40 + k * (w - 80) / 3, y + hh * .5 + 50, "bush");
+      parkingRow(x + 14, front - 46, w - 28, -Math.PI / 2, 6, .5);
     } else if (S === "food") {
       gnd(x, y, w, hh, "lot");
       bld(x + 30, y + 20, w * .5, hh * .42, "diner", { floors: 1, roof: "#d8b36a", sign: sign, awning: "#c4503c" });

@@ -35,6 +35,8 @@ const Scene = (() => {
       case "star": ctx.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 2.2 : 5.5; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.fill(); break;
       case "plane": R(-5, -1, 10, 2); R(-1, -5, 2, 10); R(-5, -3, 1.5, 6); break;
       case "fuel": R(-4, -4, 6, 9); R(2, -2, 2, 1); R(3, -2, 1, 5); break;
+      case "mosque": ctx.beginPath(); ctx.arc(-1, 0, 3.8, Math.PI, 0); ctx.fill(); R(-5, 0, 8, 5); R(4, -5, 1.6, 10); R(3.6, -5.5, 2.4, 1.2); ctx.fillStyle = "#394a3f"; R(-2, 2, 2, 3); break;
+      case "mall": R(-5, -4, 10, 2); R(-4.5, -2, 9, 7); ctx.fillStyle = "#394a3f"; R(-1, 1, 2, 4); R(-3.5, -1, 2, 2); R(1.5, -1, 2, 2); break;
       default: ctx.beginPath(); ctx.arc(0, 0, 3.5, 0, 7); ctx.fill();
     }
     ctx.restore();
@@ -377,7 +379,7 @@ const Scene = (() => {
       rc.fillStyle = "#24312a"; rc.beginPath(); rc.arc(bx, by, 6.5, 0, 7); rc.fill();
       icon(rc, kind, bx, by, .78, col);
     };
-    for (const v of W.places) if (v.service !== "landmark") blip(v.x, v.y, v.icon, v.color);
+    for (const v of W.places) if (v.service !== "landmark" && v.service !== "mosque") blip(v.x, v.y, v.icon, v.color);
     if (!G.race) for (const r of W.races) blip(r.x, r.y, "flag", "#ffcf7a");
     for (const v of E.vehicles) if (v.ai && v.ai.kind === "cop") { const bx = sx(v.x), by = sy(v.y); if (hyp(bx - R, by - R) < R - 4) { rc.fillStyle = Math.sin(t * 10) > 0 ? "#ff4a3a" : "#4a8aff"; rc.fillRect(bx - 2.5, by - 2.5, 5, 5); } }
     for (const q of E.peds) if (q.cop && !q.dead) { const bx = sx(q.x), by = sy(q.y); if (hyp(bx - R, by - R) < R - 4) { rc.fillStyle = "#6aa0ff"; rc.fillRect(bx - 1.5, by - 1.5, 3, 3); } }

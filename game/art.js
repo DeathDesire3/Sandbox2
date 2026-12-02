@@ -184,6 +184,31 @@ const Art = (() => {
         else { ellipse(c, x + w / 2, y + h / 2, w / 2 + 3, h / 2 + 3, "#7b8a5a"); ellipse(c, x + w / 2, y + h / 2, w / 2, h / 2, "#5b9aa3"); ellipse(c, x + w / 2 - 6, y + h / 2 - 4, w / 3, h / 4, "#6fb0b4"); }
         return;
       }
+      case "mosque": { // white prayer hall with a big central dome and four small ones
+        const dome = b.dome || "#d9b44a", cx = x + w / 2, cy = y + h * .46, R = Math.min(w, h) * .3;
+        rect(c, x + 7, y + 7, w, h, "#2a2a2230");
+        rect(c, x - 1, y - 1, w + 2, h + 2, "#8d8a80"); rect(c, x, y, w, h, "#efe9dc");
+        rect(c, x + 3, y + 3, w - 6, 2, "#fbf8f0"); rect(c, x + 3, y + h - 6, w - 6, 3, "#d6cfbd");
+        for (let k = x + 10; k < x + w - 14; k += 16) { rect(c, k, y + h - 12, 7, 7, "#55706c"); ellipse(c, k + 3.5, y + h - 12, 3.5, 3.5, "#55706c"); }
+        ellipse(c, cx + 6, cy + 6, R + 2, R + 2, "#2a2a2233");
+        ellipse(c, cx, cy, R + 4, R + 4, "#d8d0bc");
+        ellipse(c, cx, cy, R, R, shade(dome, -.18));
+        ellipse(c, cx - R * .12, cy - R * .12, R * .82, R * .82, dome);
+        ellipse(c, cx - R * .38, cy - R * .38, R * .28, R * .28, shade(dome, .35));
+        ellipse(c, cx, cy, 3, 3, "#f0d070");
+        for (const [dx, dy] of [[.13, .18], [.87, .18], [.13, .74], [.87, .74]]) { ellipse(c, x + w * dx, y + h * dy, 8, 8, "#d8d0bc"); ellipse(c, x + w * dx, y + h * dy, 6, 6, shade(dome, -.12)); ellipse(c, x + w * dx - 1.5, y + h * dy - 1.5, 3.5, 3.5, dome); }
+        if (b.sign) sign(c, b, b.sign, cx, y + h - 16, w - 10);
+        return;
+      }
+      case "minaret": { // tall tower: long shadow, white shaft, balcony and a small dome
+        const dome = b.dome || "#d9b44a", cx = x + w / 2, cy = y + h / 2;
+        for (let k = 1; k <= 10; k++) ellipse(c, cx + k * 4, cy + k * 4, w * .42, w * .42, "#2a2a2214");
+        ellipse(c, cx, cy, w * .5 + 1, w * .5 + 1, "#8d8a80"); ellipse(c, cx, cy, w * .5, w * .5, "#f3eee3");
+        ellipse(c, cx, cy, w * .38, w * .38, "#d8d0bc");
+        ellipse(c, cx, cy, w * .28, w * .28, shade(dome, -.15)); ellipse(c, cx - 1.5, cy - 1.5, w * .2, w * .2, dome);
+        ellipse(c, cx, cy, 1.6, 1.6, "#f0d070");
+        return;
+      }
       case "container": {
         const col = b.color || "#a8553f";
         rect(c, x, y, w, h, shade(col, -.3)); rect(c, x + 1, y + 1, w - 2, h - 2, col);

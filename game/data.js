@@ -81,7 +81,23 @@ const Data = (() => {
     { id: "backpack", slot: "extra", name: "Backpack", price: 75, style: "backpack", color: "#c9853a", tier: "budget" },
     { id: "scarf", slot: "extra", name: "Crimson scarf", price: 45, style: "scarf", color: "#c9493a", tier: "budget" },
     { id: "chain", slot: "extra", name: "Gold chain", price: 900, style: "chain", color: "#e8c35a", tier: "lux" },
-    { id: "watch", slot: "extra", name: "Diamond watch", price: 2500, style: "watch", color: "#dfe8ee", tier: "lux" }
+    { id: "watch", slot: "extra", name: "Diamond watch", price: 2500, style: "watch", color: "#dfe8ee", tier: "lux" },
+    // mall fashion (sold only at Threadline in the malls)
+    { id: "snapback", slot: "hat", name: "Snapback", price: 65, style: "cap", color: "#1e1f24", tier: "mall" },
+    { id: "cap-mint", slot: "hat", name: "Mint dad cap", price: 55, style: "cap", color: "#8fd0b8", tier: "mall" },
+    { id: "sportshades", slot: "glasses", name: "Sport shades", price: 120, style: "shades", color: "#3a5f8a", tier: "mall" },
+    { id: "batik", slot: "top", name: "Batik shirt", price: 160, style: "hawaiian", color: "#7a4a2a", color2: "#e0b45a", tier: "mall" },
+    { id: "jersey", slot: "top", name: "Football jersey", price: 120, style: "tee", color: "#c7353a", tier: "mall" },
+    { id: "puffer", slot: "top", name: "Puffer jacket", price: 240, style: "jacket", color: "#e2a63a", tier: "mall" },
+    { id: "varsity", slot: "top", name: "Varsity jacket", price: 210, style: "track", color: "#23345a", color2: "#efe6cf", tier: "mall" },
+    { id: "polo", slot: "top", name: "Pique polo", price: 75, style: "tee", color: "#3f7fbf", tier: "mall" },
+    { id: "cargo", slot: "pants", name: "Cargo pants", price: 95, style: "long", color: "#6b6a4a", tier: "mall" },
+    { id: "joggers", slot: "pants", name: "Joggers", price: 80, style: "long", color: "#4a4d55", tier: "mall" },
+    { id: "bermudas", slot: "pants", name: "Bermudas", price: 60, style: "shorts", color: "#b9a37a", tier: "mall" },
+    { id: "runners", slot: "shoes", name: "Running shoes", price: 180, style: "sneaker", color: "#3fb6c9", tier: "mall" },
+    { id: "slides", slot: "shoes", name: "Slides", price: 35, style: "sandal", color: "#1e1f24", tier: "mall" },
+    { id: "sling", slot: "extra", name: "Sling bag", price: 90, style: "backpack", color: "#2a2b2e", tier: "mall" },
+    { id: "smartwatch", slot: "extra", name: "Smart watch", price: 450, style: "watch", color: "#30343a", tier: "mall" }
   ];
   const clothesById = Object.fromEntries(clothes.map(c => [c.id, c]));
   const slots = ["hat", "glasses", "top", "pants", "shoes", "extra"];
@@ -126,11 +142,22 @@ const Data = (() => {
     offroad: ["rancher", "mesa", "scorpion", "hauler"]
   };
 
-  const food = [
-    { id: "snack", name: "Snack", price: 8, heal: 20 },
-    { id: "meal", name: "Combo meal", price: 15, heal: 50 },
-    { id: "feast", name: "Family feast", price: 30, heal: 100 }
-  ];
+  // food heals: every food place has its own menu (venue.menu); items are [name, price, heal]
+  const MENUS = {
+    basic: [["Snack", 8, 20], ["Combo meal", 15, 50], ["Family feast", 30, 100]],
+    burger: [["Fries", 5, 12], ["Cheeseburger", 9, 30], ["Double combo", 16, 55], ["Milkshake", 6, 15]],
+    tacos: [["Street tacos", 7, 25], ["Loaded burrito", 12, 45], ["Nachos grande", 15, 55], ["Horchata", 4, 10]],
+    diner: [["Bottomless coffee", 3, 8], ["Pancake stack", 9, 30], ["Steak & eggs", 18, 60], ["Apple pie", 6, 20], ["Family feast", 30, 100]],
+    mart: [["Chips", 3, 8], ["Sandwich", 6, 20], ["Energy drink", 4, 12], ["Bandages", 12, 25]],
+    hawker: [["Chicken rice", 4, 35], ["Nasi lemak", 4, 40], ["Roti prata", 3, 25], ["Satay (10 sticks)", 8, 50], ["Hokkien mee", 5, 40], ["Mee rebus", 4, 35], ["Kopi", 2, 8], ["Sugarcane juice", 3, 10]],
+    foodcourt: [["Chicken rice", 5, 35], ["Nasi lemak", 6, 40], ["Laksa", 7, 45], ["Char kway teow", 7, 45], ["Ban mian", 6, 40], ["Mala xiang guo", 12, 70], ["Teh tarik", 2, 8], ["Iced lemon tea", 2, 8]],
+    cafe: [["Kaya toast set", 5, 30], ["Soft-boiled eggs", 3, 15], ["Kopi-O", 2, 8], ["Teh-C", 2, 8]],
+    bubbletea: [["Brown sugar milk", 6, 15], ["Taro milk tea", 5, 12], ["Passionfruit green tea", 5, 12]],
+    pharmacy: [["Plasters", 8, 15], ["Painkillers", 15, 30], ["First-aid kit", 45, 70], ["Vitamin water", 4, 8]]
+  };
+  const menus = {}, foodById = {};
+  for (const [m, list] of Object.entries(MENUS)) menus[m] = list.map(([name, price, heal], k) => (foodById[m + ":" + k] = { id: m + ":" + k, name, price, heal }));
+  const food = menus.basic;
 
   const cheats = [
     { code: "GIMMECASH", desc: "+$50,000" },
@@ -143,5 +170,5 @@ const Data = (() => {
     { code: "BLASTOFF", desc: "Launch the nearest cars into the air" }
   ];
 
-  return { vehicles, traffic, weapons, weaponOrder, clothes, clothesById, slots, slotNames, defaultLook, randomLook, pedSkins, paints, liveries, neons, sprayPrices, dealers, food, cheats };
+  return { vehicles, traffic, weapons, weaponOrder, clothes, clothesById, slots, slotNames, defaultLook, randomLook, pedSkins, paints, liveries, neons, sprayPrices, dealers, food, menus, foodById, cheats };
 })();

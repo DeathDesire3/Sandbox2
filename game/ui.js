@@ -107,9 +107,13 @@
     if (G.p.dead && m !== "play") return;
     G.setMode(m);
   }
+  let curShop = null;
   function frame(title, kicker, html, wide = false) {
+    const back = G.mode === "shop" && curShop && curShop.mall ? curShop.mall : null;
+    if (back) html = '<button class="btn back" id="mallBack">‹ ' + esc(back.name) + " directory</button>" + html;
     overlay.innerHTML = '<article class="sheet' + (wide ? " wide" : "") + '"><div class="sheet-head"><div><div class="overline">' + esc(kicker) + '</div><h2>' + esc(title) + '</h2></div><button class="iconbtn close" aria-label="Close">' + icon("close") + "</button></div>" + html + "</article>";
     overlay.querySelector(".close").onclick = () => view("play");
+    if (back) overlay.querySelector("#mallBack").onclick = () => { Sfx.click(); shopMenu(back); };
     return overlay.querySelector(".sheet");
   }
   const cashline = () => '<div class="cashline"><span>CASH</span><b>' + money(G.p.cash) + "</b></div>";
@@ -192,8 +196,12 @@
   // ---------------------------------------------------------------- shops
   let shopState = {};
   function shopMenu(v, refresh = false) {
+    if (refresh && curShop && curShop.mall === v) v = curShop; // stay inside the mall shop after buying
+    curShop = v;
     if (!refresh || shopState.id !== v.id) shopState = { id: v.id };
     const S = v.service;
+    if (S === "mall") return mallMenu(v);
+    if (S === "gear") return simpleMenu(v, [{ name: "Body armor", sub: "Armor " + Math.round(G.p.armor) + " / 100", price: 250, act: () => G.buyArmor() }]);
     if (S === "clothes") return clothesMenu(v);
     if (S === "guns") return gunsMenu(v);
     if (S === "spray") return sprayMenu(v);
@@ -217,10 +225,18 @@
     const sheet = frame(v.name, v.kind.toUpperCase(), cashline() + rowsHTML(list) + '<p>Health ' + Math.round(G.p.hp) + " · Armor " + Math.round(G.p.armor) + "</p>");
     bindRows(sheet, list);
   }
+  function mallMenu(v) {
+    const lv = (t, k) => t.menu === "foodcourt" ? "B1" : "Level " + (1 + k % 3);
+    const col = { clothes: "#e9b6d8", food: "#ffc27a", gear: "#9cc0e6" };
+    const list = v.tenants.map((t, k) => ({ name: t.name, sub: t.kind + " · " + lv(t, k), swatch: col[t.service] || "#ccc", tag: "Enter ›", ownedTag: true, act: () => shopMenu({ ...t, id: v.id + ":" + t.id, mall: v, x: v.x, y: v.y }) }));
+    const sheet = frame(v.name, "SHOPPING MALL · DIRECTORY", cashline() + rowsHTML(list) + "<p>Health " + Math.round(G.p.hp) + " / 100 · Armor " + Math.round(G.p.armor) + " / 100. Food heals you — the food court is in the basement.</p>");
+    bindRows(sheet, list);
+  }
   function foodMenu(v) {
-    const list = D.food.map(f => ({ name: f.name, sub: "+" + f.heal + " health", tag: money(f.price), act: () => G.eat(f.id) }));
+    const menu = D.menus[v.menu] || D.food;
+    const list = menu.map(f => ({ name: f.name, sub: "+" + f.heal + " health", tag: money(f.price), disabled: G.p.hp >= 100, act: () => G.eat(f.id) }));
     const armed = G.canRob();
-    list.push({ name: "Rob the register", sub: armed ? "Point your " + D.weapons[G.p.cur].name + " at the cashier (+2★)" : "You'd need a gun in your hand", tag: "$$$", disabled: !armed, act: () => G.rob() });
+    if (!v.mall) list.push({ name: "Rob the register", sub: armed ? "Point your " + D.weapons[G.p.cur].name + " at the cashier (+2★)" : "You'd need a gun in your hand", tag: "$$$", disabled: !armed, act: () => G.rob() });
     const sheet = frame(v.name, v.kind.toUpperCase(), cashline() + rowsHTML(list) + "<p>Health " + Math.round(G.p.hp) + " / 100</p>");
     bindRows(sheet, list);
   }
@@ -325,7 +341,7 @@
 
   // ---------------------------------------------------------------- map
   const FILTERS = { all: "All", shops: "Shops", races: "Races", homes: "Homes", services: "Services", sights: "Sights" };
-  const cat = v => v.via || v.points ? "races" : ({ clothes: "shops", guns: "shops", spray: "shops", dealer: "shops", food: "shops", mart: "shops", property: "homes", safehouse: "homes", hospital: "services", police: "services", dispatch: "services", landmark: "sights" })[v.service];
+  const cat = v => v.via || v.points ? "races" : ({ clothes: "shops", guns: "shops", spray: "shops", dealer: "shops", food: "shops", mart: "shops", property: "homes", safehouse: "homes", hospital: "services", police: "services", dispatch: "services", landmark: "sights", mall: "shops", mosque: "sights" })[v.service];
   function mapMenu() {
     const pb = G.p.car || G.p;
     mapState = mapState || { cx: pb.x, cy: pb.y, units: 22, sel: null, filter: "all" };
@@ -569,7 +585,7 @@
     if (!S.cut && !p.dead) {
       const v = G.nearVenue(), r = G.race;
       if (r && r.phase === "intro") html = key("E", "USE") + "Skip intro";
-      else if (!r && v && v.service !== "landmark" && !(p.car && v.service !== "spray")) html = key("E", "USE") + esc(v.name);
+      else if (!r && v && v.service !== "landmark" && v.service !== "mosque" && !(p.car && v.service !== "spray")) html = key("E", "USE") + esc(v.name);
       else if (!r && v && v.service === "spray" && !p.car) html = "Drive a car into the bay";
       else if (!p.car) { const nv = G.nearestVehicle(); if (nv) html = key("F", "CAR") + (nv.driver === "npc" ? "Carjack " : "Enter ") + esc(nv.M.name); }
       else if (p.car.model === "cab" && !S.taxi) html = key("T", "USE") + "Go on taxi duty";

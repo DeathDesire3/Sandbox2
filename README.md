@@ -59,7 +59,10 @@ Then open **http://localhost:8000**. From a phone on the same Wi-Fi, use your co
   - Four spray shops with a drive-in cutscene: colours, two-tone, stripes, flames, checker, race numbers and neon underglow.
   - Three car dealers with a 12-car garage.
   - Five buyable properties.
-  - Hospitals, food stands, and marts you can rob.
+  - Three shopping malls (Boon Lay Point, Galleria Downtown, Marina Square). Walk in for a directory of shops: fashion, a designer boutique, a food court, bubble tea, kopitiam, pharmacy and outdoor gear.
+  - Food heals you. Every food place has its own menu, and the hawker centres and food courts serve local dishes like chicken rice, nasi lemak, laksa and satay.
+  - Hospitals, and marts and food stands you can rob.
+- **Landmarks.** Five mosques around the city, plus the stadium, botanical gardens, drive-in, Sundown Tower and the pier.
 - **Races.** Eleven race circles. Stop in one to trigger a letterbox flyover cutscene and a 3-2-1 countdown, then race three AI rivals for cash. Routes run through the city, across the bridges, along Ocean Drive, around the Beltway, through the forest and desert, down the airfield drag strip, and on a cross-county Grand Tour.
 - **Side jobs.** Taxi fares, freight runs from County Dispatch, 50 hidden packages, 8 unique stunt jumps, and weapon and health pickups.
 - **Cheats.** Type them during play. The list is in the Field guide.
@@ -76,7 +79,7 @@ node --test tests/sandbox.test.cjs
 | File | Responsibility |
 | --- | --- |
 | game/world.js | Regions, water, road graph, lots and buildings, venues, races, A* routing |
-| game/data.js | Vehicles, weapons, clothes, paints, liveries, neon, dealers, food, cheats |
+| game/data.js | Vehicles, weapons, clothes, paints, liveries, neon, dealers, food menus, cheats |
 | game/entities.js | Vehicle physics, traffic/police/racer AI, pedestrians, bullets, explosions |
 | game/sim.js | Player, wanted level, shops, garage, races, jobs, stunts, pickups, saves |
 | game/art.js | Cached tile renderer and sprites (cars, people, props, pickups, paper doll) |
