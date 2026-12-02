@@ -59,7 +59,7 @@ Then open **http://localhost:8000**. From a phone on the same Wi-Fi, use your co
   - Four spray shops with a drive-in cutscene: colours, two-tone, stripes, flames, checker, race numbers and neon underglow.
   - Three car dealers with a 12-car garage.
   - Five buyable properties.
-  - Three shopping malls (Boon Lay Point, Galleria Downtown, Marina Square). Walk in for a directory of shops: fashion, a designer boutique, a food court, bubble tea, kopitiam, pharmacy and outdoor gear.
+  - Three shopping malls (Boon Lay Point, Galleria Downtown, Marina Square) you can walk into and around: four floors joined by escalators, with shoppers, shopfronts and a fountain atrium. Walk up to a cashier to buy (fashion, designer boutique, bubble tea, kopitiam, pharmacy, outdoor gear). The basement food court has hawker stalls and a supermarket.
   - Food heals you. Every food place has its own menu, and the hawker centres and food courts serve local dishes like chicken rice, nasi lemak, laksa and satay.
   - Hospitals, and marts and food stands you can rob.
 - **Landmarks.** Five mosques around the city, plus the stadium, botanical gardens, drive-in, Sundown Tower and the pier.
@@ -80,6 +80,7 @@ node --test tests/sandbox.test.cjs
 | --- | --- |
 | game/world.js | Regions, water, road graph, lots and buildings, venues, races, A* routing |
 | game/data.js | Vehicles, weapons, clothes, paints, liveries, neon, dealers, food menus, cheats |
+| game/interior.js | Walkable mall interiors: floors, shops, escalators, food court, shoppers |
 | game/entities.js | Vehicle physics, traffic/police/racer AI, pedestrians, bullets, explosions |
 | game/sim.js | Player, wanted level, shops, garage, races, jobs, stunts, pickups, saves |
 | game/art.js | Cached tile renderer and sprites (cars, people, props, pickups, paper doll) |

@@ -9,7 +9,7 @@ function start(storage = new Map()) {
     EventTarget, CustomEvent, console,
     localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) }
   });
-  for (const name of ["world", "data", "entities", "sim"]) {
+  for (const name of ["world", "data", "interior", "entities", "sim"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../game", name + ".js"), "utf8"), context, { filename: name + ".js" });
   }
   const game = vm.runInContext("Game", context), world = vm.runInContext("World", context), ent = vm.runInContext("Ent", context), data = vm.runInContext("Data", context);
@@ -257,4 +257,46 @@ test("malls have shops to buy from, mosques stand around the city, and food heal
   assert.equal(game.p.cash, 46);
   game.p.hp = 100;
   assert.equal(game.eat("foodcourt:0"), false, "can't eat when full");
+});
+
+test("you can walk into a mall, shop at a counter, ride the escalators and walk back out", () => {
+  const { world, game, step } = start();
+  const shops = [];
+  game.events.addEventListener("shop", e => shops.push(e.detail));
+  const mall = world.places.find(v => v.service === "mall");
+  game.p.x = mall.x; game.p.y = mall.y;
+  step(1);
+  game.action();
+  assert.ok(game.S.inside, "inside the mall");
+  const st = game.S.inside, floor = () => st.lay.floors[st.f].id;
+  assert.equal(floor(), "L1");
+  assert.ok(st.npcs[st.f].filter(n => !n.staff).length >= 8, "shoppers");
+  // walk up to a cashier and buy
+  const spot = st.lay.floors[st.f].spots.find(s => s.kind === "shop");
+  game.p.x = spot.x; game.p.y = spot.y;
+  game.action();
+  assert.equal(game.mode, "shop");
+  assert.equal(shops.at(-1).name, spot.tenant.name);
+  game.closeShop();
+  // escalator down to the food court, buy laksa at its stall
+  game.p.x = 1300; game.p.y = 540;
+  step(1);
+  assert.equal(floor(), "B1");
+  const laksa = st.lay.floors[st.f].spots.find(s => s.name === "Laksa stall");
+  game.p.x = laksa.x; game.p.y = laksa.y; game.p.hp = 40;
+  game.action();
+  assert.ok(shops.at(-1).only.includes("foodcourt:2"));
+  assert.equal(game.eat("foodcourt:2"), true);
+  assert.equal(game.p.hp, 85);
+  game.closeShop();
+  // back up and out through the doors
+  step(100);
+  game.p.x = 1215; game.p.y = 540;
+  step(1);
+  assert.equal(floor(), "L1");
+  game.p.x = 700; game.p.y = 860;
+  step(60, "s");
+  assert.equal(game.S.inside, null, "left the mall");
+  assert.ok(Math.hypot(game.p.x - mall.x, game.p.y - mall.y) < 200, "back on the street by the door");
+  assert.equal(world.blocked(game.p.x, game.p.y, 5), false);
 });

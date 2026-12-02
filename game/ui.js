@@ -30,7 +30,7 @@
     clearTimeout(bigT); bigT = setTimeout(() => b.classList.remove("on"), ms);
   }
   const ev = (n, f) => G.events.addEventListener(n, e => f(e.detail));
-  const distTo = o => { const b = G.p.car || G.p; return hyp(o.x - b.x, o.y - b.y); };
+  const distTo = o => { const b = G.worldPos(); return hyp(o.x - b.x, o.y - b.y); };
   ev("notice", toast);
   ev("big", d => { bigMsg(d.title, d.sub, d.kind, d.kind === "wasted" || d.kind === "busted" ? 3200 : 2600); if (d.kind !== "count") Sfx.big(); });
   ev("hurt", () => { const f = $("#flash"); f.classList.remove("hit"); void f.offsetWidth; f.classList.add("hit"); Sfx.hurt(); });
@@ -109,7 +109,7 @@
   }
   let curShop = null;
   function frame(title, kicker, html, wide = false) {
-    const back = G.mode === "shop" && curShop && curShop.mall ? curShop.mall : null;
+    const back = G.mode === "shop" && curShop && curShop.mall && !curShop.walk ? curShop.mall : null;
     if (back) html = '<button class="btn back" id="mallBack">‹ ' + esc(back.name) + " directory</button>" + html;
     overlay.innerHTML = '<article class="sheet' + (wide ? " wide" : "") + '"><div class="sheet-head"><div><div class="overline">' + esc(kicker) + '</div><h2>' + esc(title) + '</h2></div><button class="iconbtn close" aria-label="Close">' + icon("close") + "</button></div>" + html + "</article>";
     overlay.querySelector(".close").onclick = () => view("play");
@@ -233,7 +233,7 @@
     bindRows(sheet, list);
   }
   function foodMenu(v) {
-    const menu = D.menus[v.menu] || D.food;
+    const menu = (D.menus[v.menu] || D.food).filter(f => !v.only || v.only.includes(f.id));
     const list = menu.map(f => ({ name: f.name, sub: "+" + f.heal + " health", tag: money(f.price), disabled: G.p.hp >= 100, act: () => G.eat(f.id) }));
     const armed = G.canRob();
     if (!v.mall) list.push({ name: "Rob the register", sub: armed ? "Point your " + D.weapons[G.p.cur].name + " at the cashier (+2★)" : "You'd need a gun in your hand", tag: "$$$", disabled: !armed, act: () => G.rob() });
@@ -343,7 +343,7 @@
   const FILTERS = { all: "All", shops: "Shops", races: "Races", homes: "Homes", services: "Services", sights: "Sights" };
   const cat = v => v.via || v.points ? "races" : ({ clothes: "shops", guns: "shops", spray: "shops", dealer: "shops", food: "shops", mart: "shops", property: "homes", safehouse: "homes", hospital: "services", police: "services", dispatch: "services", landmark: "sights", mall: "shops", mosque: "sights" })[v.service];
   function mapMenu() {
-    const pb = G.p.car || G.p;
+    const pb = G.worldPos();
     mapState = mapState || { cx: pb.x, cy: pb.y, units: 22, sel: null, filter: "all" };
     const sheet = frame("County map", "SUNDOWN COUNTY ATLAS", '<div class="atlas"><div class="mapwrap"><canvas id="atlas" aria-label="County map. Tap a place or point to select it."></canvas><div class="zoom"><button data-z="in" aria-label="Zoom in">+</button><button data-z="out" aria-label="Zoom out">−</button><button data-z="all">County</button><button data-z="me">Me</button></div></div><div><div class="tabs">' + Object.entries(FILTERS).map(([k, n]) => '<button data-f="' + k + '"' + (mapState.filter === k ? ' class="on"' : "") + ">" + n + "</button>").join("") + '</div><div class="destlist"></div></div></div><div class="atlas-foot" id="mapdetail"></div><div class="actions"><button class="btn primary" id="mark">Set GPS route</button><button class="btn" id="go">Fast travel</button><button class="btn" id="clear">Clear route</button></div>', true);
     const ca = sheet.querySelector("#atlas");
@@ -374,7 +374,7 @@
     const zoom = (m, f = 1) => {
       const s = mapState;
       if (m === "all") { s.cx = W.width / 2; s.cy = W.height / 2; s.units = Math.max(W.width / ca.clientWidth, W.height / ca.clientHeight) * 1.02; }
-      else if (m === "me") { const b = G.p.car || G.p; s.cx = b.x; s.cy = b.y; s.units = 10; }
+      else if (m === "me") { const b = G.worldPos(); s.cx = b.x; s.cy = b.y; s.units = 10; }
       else s.units = W.clamp(s.units * (m === "in" ? .6 : 1.65) * f, 2.5, 220);
       paint();
     };
@@ -566,11 +566,11 @@
     txt("clock", String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"));
     drawWeapon(false);
     body.classList.toggle("driving", !!p.car);
-    const b = p.car || p, d = W.district(b.x, b.y);
+    const b = G.worldPos(), d = G.S.inside ? G.S.inside.venue.name : W.district(b.x, b.y);
     if (d !== lastDistrict) {
       lastDistrict = d;
       const a = $("#areaName");
-      a.querySelector("small").textContent = W.area(b.x, b.y);
+      a.querySelector("small").textContent = G.S.inside ? "Shopping mall" : W.area(b.x, b.y);
       a.querySelector("span").textContent = d;
       a.classList.add("on");
       clearTimeout(areaT); areaT = setTimeout(() => a.classList.remove("on"), 3400);
@@ -582,7 +582,8 @@
     // prompt
     const touch = body.classList.contains("touch"), key = (k, label) => touch ? '<span class="kbd">' + label + "</span>" : "<kbd>" + k + "</kbd>";
     let html = "";
-    if (!S.cut && !p.dead) {
+    if (G.S.inside) { const h = G.insideHint(); if (h) html = key("E", "USE") + esc(h); }
+    else if (!S.cut && !p.dead) {
       const v = G.nearVenue(), r = G.race;
       if (r && r.phase === "intro") html = key("E", "USE") + "Skip intro";
       else if (!r && v && v.service !== "landmark" && v.service !== "mosque" && !(p.car && v.service !== "spray")) html = key("E", "USE") + esc(v.name);

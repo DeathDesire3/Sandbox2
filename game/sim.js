@@ -24,13 +24,16 @@ const Game = (() => {
     mode: "play", elapsed: 0, clock: 16 * 60 + 40, timeScale: 1, lastShot: -9, cut: null, deathT: 0, deathKind: "",
     garage: [], props: ["motel"], spawn: "motel", records: {}, jumps: [], packages: [], stats: { kills: 0, cops: 0, races: 0, jumps: 0, distance: 0 },
     taken: new Map(), drops: [], venue: null, suppressRace: null, way: null, air: null, taxi: null, delivery: null, robbed: {}, cheat: "", gid: 1,
-    lastCar: null, viewW: 1200, viewH: 800, zoom: 1.3, saveT: 0, gps: null, gpsKey: "", gpsT: 0, fireHeld: false
+    lastCar: null, viewW: 1200, viewH: 800, zoom: 1.3, saveT: 0, gps: null, gpsKey: "", gpsT: 0, fireHeld: false,
+    inside: null, fade: 0
   };
   const cam = { x: p.x, y: p.y, zoom: 1.35, shake: 0 };
   let race = null;
 
   // ---------------------------------------------------------------- helpers
   const body = () => p.car || p;
+  const blk = (x, y, r) => S.inside ? Interior.blocked(S.inside, x, y, r) : W.blocked(x, y, r);
+  const worldPos = () => S.inside ? { x: S.inside.back.x, y: S.inside.back.y } : { x: body().x, y: body().y };
   const viewR = () => hyp(S.viewW, S.viewH) / 2 / cam.zoom;
   const nearCops = (x, y, r) => E.vehicles.some(v => v.ai && v.ai.kind === "cop" && hyp(v.x - x, v.y - y) < r) || E.peds.some(q => q.cop && !q.dead && hyp(q.x - x, q.y - y) < r * .8);
   const garageSpot = v => {
@@ -47,7 +50,7 @@ const Game = (() => {
       const car = p.car || S.lastCar;
       localStorage.setItem(KEY, JSON.stringify({
         v: 2,
-        p: { x: p.x, y: p.y, hp: Math.max(1, Math.round(p.hp)), armor: Math.round(p.armor), cash: Math.floor(p.cash), look: p.look, wardrobe: p.wardrobe, weapons: Object.fromEntries(Object.entries(p.weapons).filter(([k]) => k !== "fist")), cur: p.cur },
+        p: { x: worldPos().x, y: worldPos().y, hp: Math.max(1, Math.round(p.hp)), armor: Math.round(p.armor), cash: Math.floor(p.cash), look: p.look, wardrobe: p.wardrobe, weapons: Object.fromEntries(Object.entries(p.weapons).filter(([k]) => k !== "fist")), cur: p.cur },
         garage: S.garage, props: S.props, spawn: S.spawn, records: S.records, jumps: S.jumps, packages: S.packages, stats: S.stats, clock: S.clock, gid: S.gid,
         delivery: S.delivery,
         car: car && !car.dead && !car.loaner ? { ...carSpec(car), gid: car.gid || 0, x: car.x, y: car.y, a: car.a, hp: car.hp, riding: p.car === car } : null
@@ -197,6 +200,7 @@ const Game = (() => {
 
   // ---------------------------------------------------------------- vehicles
   function nearestVehicle(r = 34) {
+    if (S.inside) return null;
     let best = null, bd = r;
     for (const v of E.vehicles) {
       if (v.dead || (v.z || 0) > 4 || v.driver === "player") continue;
@@ -206,7 +210,7 @@ const Game = (() => {
     return best;
   }
   function enterExit() {
-    if (p.dead || S.cut || S.mode !== "play") return;
+    if (p.dead || S.cut || S.mode !== "play" || S.inside) return;
     if (race && race.phase !== "run" && race.phase !== "done") return;
     if (p.car) { exitCar(); return; }
     const v = nearestVehicle();
@@ -283,6 +287,7 @@ const Game = (() => {
   }
   function tryFire() {
     if (p.dead || S.cut || (race && race.phase !== "run")) return;
+    if (S.inside) { if (S.elapsed - S.lastShot > 2) { S.lastShot = S.elapsed; notice("No weapons inside the mall"); } return; }
     const w = p.cur, wp = D.weapons[w];
     if (S.elapsed - S.lastShot < wp.rate) return;
     if (!wp.melee && !(p.weapons[w] > 0)) { notice("Out of ammo"); const k = D.weaponOrder.filter(x => x === "fist" || p.weapons[x] > 0); p.cur = k[k.length - 1]; emit("weapon", p.cur); return; }
@@ -310,6 +315,7 @@ const Game = (() => {
     if (best) E.damagePed(best, D.weapons.fist.dmg, "player", ang, 70);
   }
   function throwGrenade() {
+    if (S.inside) { notice("No weapons inside the mall"); return; }
     if (!(p.weapons.grenade > 0)) { notice("No grenades"); return; }
     const prev = p.cur;
     p.cur = "grenade";
@@ -347,9 +353,9 @@ const Game = (() => {
     let dx = 0, dy = 0;
     if (mag) { const l = hyp(mx, my); dx = mx / l * sp * dt; dy = my / l * sp * dt; if (!aim.active || !S.fireHeld) p.a = Math.atan2(my, mx); }
     if (p.knockX || p.knockY) { dx += p.knockX * dt; dy += p.knockY * dt; const f = Math.exp(-5 * dt); p.knockX *= f; p.knockY *= f; if (hyp(p.knockX, p.knockY) < 5) p.knockX = p.knockY = 0; }
-    if (!W.blocked(p.x + dx, p.y, 5)) p.x += dx;
-    if (!W.blocked(p.x, p.y + dy, 5)) p.y += dy;
-    for (const v of E.vehicles) { // don't walk through cars
+    if (!blk(p.x + dx, p.y, 5)) p.x += dx;
+    if (!blk(p.x, p.y + dy, 5)) p.y += dy;
+    if (!S.inside) for (const v of E.vehicles) { // don't walk through cars
       if (Math.abs(v.x - p.x) > 40 || Math.abs(v.y - p.y) > 40 || (v.z || 0) > 10) continue;
       for (const [cx, cy, r] of E.circles(v)) { const d = hyp(p.x - cx, p.y - cy), m = r + 5; if (d < m && d > 0) { const nx = cx + (p.x - cx) / d * m, ny = cy + (p.y - cy) / d * m; if (!W.blocked(nx, ny, 5)) { p.x = nx; p.y = ny; } } }
     }
@@ -404,10 +410,12 @@ const Game = (() => {
 
   // ---------------------------------------------------------------- venues / shops
   function nearVenue() {
+    if (S.inside) return null;
     const b = body();
     return W.places.find(v => hyp(v.x - b.x, v.y - b.y) < (p.car ? 48 : 34)) || null;
   }
   function nearRace() {
+    if (S.inside) return null;
     const b = body();
     return W.races.find(rc => hyp(rc.x - b.x, rc.y - b.y) < (p.car ? 44 : 30)) || null;
   }
@@ -417,6 +425,7 @@ const Game = (() => {
     if (S.cut) return;
     const rc = nearRace();
     if (rc && !race) { startRace(rc); return; }
+    if (S.inside) { insideAction(); return; }
     const v = nearVenue();
     if (v) { openVenue(v); return; }
     if (!p.car) enterExit();
@@ -425,6 +434,7 @@ const Game = (() => {
   function openVenue(v) {
     if (v.service === "landmark") { notice(v.name + " · " + v.kind); return; }
     if (v.service === "mosque") { notice(v.name + " · a place of prayer"); return; }
+    if (v.service === "mall") { enterMall(v); return; }
     if (v.service === "spray") {
       if (!p.car) { notice("Drive a car into the spray bay"); return; }
       if (p.car.M.bike || p.car.model === "bus" || p.car.model === "hauler") { notice("We can't fit that in the bay"); return; }
@@ -435,6 +445,55 @@ const Game = (() => {
     S.venue = v;
     setMode("shop");
     emit("shop", v);
+  }
+  // ---------------------------------------------------------------- walking around inside a mall
+  function enterMall(v) {
+    if (p.car) { notice("Park up and walk in"); return; }
+    if (wanted.level) { notice("Security won't let you in with the cops after you"); return; }
+    const lay = Interior.layout(v);
+    S.inside = { venue: v, lay, f: lay.start.f, back: { x: p.x, y: p.y }, npcs: Interior.populate(lay) };
+    p.x = lay.start.x; p.y = lay.start.y; p.a = lay.start.a; p.knockX = p.knockY = 0;
+    cam.x = p.x; cam.y = p.y - 60;
+    S.fade = 1;
+    notice("Welcome to " + v.name);
+    emit("mall", v);
+  }
+  function leaveMall(quiet = false) {
+    const st = S.inside;
+    if (!st) return;
+    S.inside = null;
+    p.x = st.back.x; p.y = st.back.y + 10; p.a = Math.PI / 2;
+    cam.x = p.x; cam.y = p.y;
+    S.fade = quiet ? 0 : 1;
+    if (!quiet) notice(st.venue.name);
+    emit("mall", null);
+  }
+  function insideAction() {
+    const st = S.inside, it = Interior.nearest(st, p);
+    if (!it) return false;
+    if (it.kind === "browse") { notice(it.name + " · just browsing"); return true; }
+    const v = st.venue;
+    S.venue = v;
+    setMode("shop");
+    emit("shop", it.kind === "directory" ? v : { ...it.tenant, id: v.id + ":" + it.tenant.id, name: it.only ? it.name : it.tenant.name, only: it.only || null, mall: v, walk: true, x: v.x, y: v.y });
+    return true;
+  }
+  function insideStep(dt) {
+    const st = S.inside;
+    Interior.step(st, dt, p);
+    const tr = Interior.trigger(st, p);
+    if (!tr) return;
+    if (tr.kind === "exit") { leaveMall(); return; }
+    const to = Interior.arrive(st, tr.dir);
+    st.f = tr.to; p.x = to.x; p.y = to.y; p.a = to.a;
+    cam.x = p.x; cam.y = p.y;
+    S.fade = .8;
+    notice(st.lay.floors[st.f].name);
+  }
+  function insideHint() {
+    if (!S.inside) return null;
+    const it = Interior.nearest(S.inside, p);
+    return it ? it.name : null;
   }
   function closeShop() {
     const v = S.venue;
@@ -922,6 +981,7 @@ const Game = (() => {
   function waypoint(pt) { S.way = pt ? { x: pt.x, y: pt.y, name: pt.name || "Waypoint" } : null; S.gps = null; if (pt) notice("Waypoint set · " + S.way.name); setMode("play"); }
   function travel(v) {
     if (race || p.dead || !v) return;
+    if (S.inside) leaveMall(true);
     if (wanted.level) { notice("Can't fast travel with the cops on you"); return; }
     if (S.delivery) { notice("Deliver the cargo first, or abandon it from the pause menu"); return; }
     const tx = v.x, ty = v.y;
@@ -940,6 +1000,7 @@ const Game = (() => {
     save();
   }
   function gps() {
+    if (S.inside) return null;
     const b = body();
     let tgt = null;
     if (race && race.phase === "run") tgt = race.route.checkpoints[race.cp];
@@ -1008,7 +1069,7 @@ const Game = (() => {
       tx += p.car.vx * .32; ty += p.car.vy * .32;
       tz = clamp(1.32 - sp / 1250, .74, 1.32);
       if (S.air) tz = .8;
-    } else tz = 1.5;
+    } else tz = S.inside ? 1.85 : 1.5;
     if (S.zoomPref) tz *= S.zoomPref;
     const cut = S.cut;
     if (cut) {
@@ -1039,6 +1100,13 @@ const Game = (() => {
       S.cut.t += rawDt;
       if (S.cut.t >= S.cut.dur && S.cut.kind !== "race") { const c = S.cut; S.cut = null; if (c.onEnd) c.onEnd(); }
     }
+    S.fade = Math.max(0, S.fade - rawDt * 2.2);
+    if (S.inside) { // the street waits while you shop
+      if (!S.cut) playerStep(dt);
+      insideStep(dt);
+      cameraStep(rawDt);
+      return;
+    }
     if (p.dead) {
       S.deathT += rawDt;
       if (S.deathT > 3.4) respawn();
@@ -1061,7 +1129,7 @@ const Game = (() => {
     tick, setMode, setView, save, load, enterExit, action, cycleWeapon, selectWeapon, throwGrenade, tryFire, toggleTaxi, typeLetter, applyCheat,
     buyClothes, buyWeapon, buyArmor, sprayQuote, sprayApply, buyCar, buyProperty, saveAt, retrieveCar, storeCar, sellCar, heal, eat, rob, canRob, startDelivery, cancelDelivery, rangeReward, closeShop, FREIGHT,
     waypoint, travel, gps, cancelRace, setWanted, nearVenue, nearRace, nearestVehicle, garageSpot, startRace,
-    owned
+    owned, enterMall, leaveMall, insideHint, worldPos
   };
   E.bind(api);
   if (!load()) newGame();

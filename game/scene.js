@@ -263,6 +263,7 @@ const Scene = (() => {
     c.fillRect(0, 0, canvas.width, canvas.height);
     c.setTransform(s, 0, 0, s, Math.round(-view.left * s), Math.round(-view.top * s));
     c.imageSmoothingEnabled = false;
+    if (G.S.inside) { insideView(t); return; }
     const i0 = Math.max(0, Math.floor(view.left / B)), i1 = Math.min(W.cols - 1, Math.floor((view.left + view.w) / B));
     const j0 = Math.max(0, Math.floor(view.top / B)), j1 = Math.min(W.rows - 1, Math.floor((view.top + view.h) / B));
     let budget = q.budget;
@@ -348,8 +349,25 @@ const Scene = (() => {
     const dusk = Math.sin(Math.PI * Math.min(1, dark * 1.6)) * (G.clock > 720 ? 1 : .6);
     if (dusk > .02) { c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = "rgba(255,130,60," + (.12 * dusk).toFixed(3) + ")"; c.fillRect(0, 0, canvas.width, canvas.height); }
     c.setTransform(1, 0, 0, 1, 0, 0);
+    fadeOver();
   }
 
+  function fadeOver() {
+    if (G.S.fade > 0) { c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = "rgba(10,12,14," + Math.min(1, G.S.fade).toFixed(3) + ")"; c.fillRect(0, 0, canvas.width, canvas.height); }
+  }
+  function insideView(t) { // walking around a mall
+    const st = G.S.inside;
+    Interior.draw(c, st, t, A);
+    A.person(c, { ...G.p, weapon: "fist", look: G.p.look }, t);
+    A.poly(c, [[G.p.x - 3, G.p.y - 15], [G.p.x + 3, G.p.y - 15], [G.p.x, G.p.y - 11]], "#fff0c5");
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    const fl = st.lay.floors[st.f], txt = st.venue.name + " · " + fl.name;
+    c.font = "bold " + Math.round(13 * dpr) + "px monospace"; c.textAlign = "center";
+    const tw = c.measureText(txt).width + 24 * dpr, cx = canvas.width / 2, y0 = 14 * dpr;
+    c.fillStyle = "rgba(20,28,24,.78)"; c.fillRect(cx - tw / 2, y0, tw, 26 * dpr);
+    c.fillStyle = "#f6f1e4"; c.fillText(txt, cx, y0 + 18 * dpr); c.textAlign = "left";
+    fadeOver();
+  }
   // ---------------------------------------------------------------- radar
   function drawRadar(t) {
     const size = radar.clientWidth || 150;
@@ -360,6 +378,7 @@ const Scene = (() => {
     const sp = G.p.car ? E.speedOf(G.p.car) : 0;
     const units = 9 + Math.min(10, sp / 45);
     rc.clearRect(0, 0, size, size);
+    if (G.S.inside) { rc.save(); rc.beginPath(); rc.arc(R, R, R - 3, 0, 7); rc.clip(); Interior.drawMini(rc, G.S.inside, size, G.p); rc.restore(); return; }
     rc.save();
     rc.beginPath(); rc.arc(R, R, R - 3, 0, 7); rc.clip();
     rc.fillStyle = "#3f7f8a"; rc.fillRect(0, 0, size, size);
@@ -436,7 +455,7 @@ const Scene = (() => {
     for (const r of W.races) pin(sx(r.x), sy(r.y), "flag", "#ffcf7a", r === sel ? 10 : 7);
     if (G.S.way) pin(sx(G.S.way.x), sy(G.S.way.y), "pin", "#ffe28a", 6);
     if (sel && !sel.id) pin(sx(sel.x), sy(sel.y), "pin", "#ffbe73", 8);
-    const pb = G.p.car || G.p;
+    const pb = G.worldPos();
     ctx.save(); ctx.translate(sx(pb.x), sy(pb.y)); ctx.rotate(G.p.car ? G.p.car.a : G.p.a); ctx.scale(1.4, 1.4);
     A.poly(ctx, [[-6, -5], [8, 0], [-6, 5], [-3, 0]], "#1d2621"); A.poly(ctx, [[-4.5, -3.5], [6, 0], [-4.5, 3.5], [-2, 0]], "#fff7d2");
     ctx.restore();
