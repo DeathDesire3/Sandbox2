@@ -19,7 +19,18 @@ const World = (() => {
   const pick = (arr, r) => arr[Math.min(arr.length - 1, Math.floor(r * arr.length))];
 
   // ---------------------------------------------------------------- regions
-  const CITY = { x0: 70, y0: 40, x1: 190, y1: 168 };
+  const CITY = { x0: 62, y0: 32, x1: 198, y1: 168 }; // bounding box; the real outline is cityShape()
+  // Palm City's outline: a lumpy blob that spreads along the coast in the south
+  function cityShape(i, j) {
+    if (i < CITY.x0 || i >= CITY.x1 || j < CITY.y0 || j >= CITY.y1) return false;
+    const x = i + .5 - 128, y = j + .5 - 102, a = Math.atan2(y, x);
+    const R = 1 + .12 * Math.sin(2 * a + .8) + .09 * Math.sin(3 * a + 2.3) + .06 * Math.sin(5 * a + 1.1) + .035 * Math.sin(8 * a + .3) + .02 * Math.sin(13 * a + 2);
+    if (Math.hypot(x / 55, y / 58) < R) return true;
+    if (j >= 136) { const w = 52 + 7 * Math.sin(j * .21) + 5 * Math.sin(j * .07 + 1); return Math.abs(i + .5 - 127 - 4 * Math.sin(j * .13)) < w; }
+    return false;
+  }
+  const cityMemo = new Int8Array(256 * 192).fill(-1);
+  const inCity = (i, j) => { if (i < 0 || j < 0 || i >= 256 || j >= 192) return false; const k = j * 256 + i; if (cityMemo[k] < 0) cityMemo[k] = cityShape(i, j) ? 1 : 0; return cityMemo[k] === 1; };
   const TOWNS = [
     { id: "pinecrest", name: "Pinecrest", x0: 14, y0: 60, x1: 24, y1: 70, biome: "forest" },
     { id: "dustwater", name: "Dustwater", x0: 208, y0: 92, x1: 218, y1: 102, biome: "desert" }
@@ -52,7 +63,7 @@ const World = (() => {
     if (i < 0 || j < 0 || i >= cols || j >= rows) return "ocean";
     const cx = (i + .5) * B, cy = (j + .5) * B;
     if (cy > coastY(cx) + 140) return "ocean";
-    if (inRect(CITY, i, j)) return "city";
+    if (inCity(i, j)) return "city";
     if (townAt(i, j)) return "town";
     if (inRect(AIRPORT, i, j)) return "airport";
     if ((i >= CITY.x0 && i < CITY.x1 && j >= CITY.y1) || cy > coastY(cx) - 2.2 * B) return "beach";
@@ -99,11 +110,11 @@ const World = (() => {
     V("villa", "Terrace Villa", "Property", "property", "home", "#ffd67c", 90, 51, { price: 35000 }),
     V("gardens", "Terrace Gardens", "Botanical gardens", "landmark", "pin", "#bcdb93", 102, 50, { span: 2 }),
     V("stadium", "Westfield Stadium", "Stadium", "landmark", "flag", "#cbda9a", 84, 100, { span: 2 }),
-    V("drivein", "Starlite Drive-In", "Outdoor cinema", "landmark", "star", "#efb3a4", 72, 140, { span: 2 }),
+    V("drivein", "Starlite Drive-In", "Outdoor cinema", "landmark", "star", "#efb3a4", 86, 140, { span: 2 }),
     V("westmart", "West End Mart", "Convenience store", "mart", "bag", "#ffd67c", 81, 119),
     V("dispatch", "County Dispatch", "Freight depot", "dispatch", "box", "#ffd67c", 168, 87),
     V("riverspray", "Riverside Respray", "Respray & mods", "spray", "spray", "#9edacc", 170, 111),
-    V("harbor", "Harbor Arms", "Gun store", "guns", "target", "#f5a9aa", 176, 131),
+    V("harbor", "Harbor Arms", "Gun store", "guns", "target", "#f5a9aa", 166, 131),
     V("yard", "East Foundry Yard", "Steelworks", "landmark", "box", "#e6b991", 180, 94, { span: 2 }),
     V("tacos", "Taco Loco", "Food", "food", "food", "#ffc27a", 172, 103),
     V("beachhouse", "Beach House", "Property", "property", "home", "#ffd67c", 120, 167, { price: 45000 }),
@@ -139,6 +150,7 @@ const World = (() => {
     if (cellMemo[k] >= 0) return cellMemo[k];
     const i = CITY.x0 + 2 * cx, j = CITY.y0 + 2 * cy;
     let res = 0, venue = null;
+    if (!inCity(i, j) || !inCity(i + 1, j) || !inCity(i, j + 1) || !inCity(i + 1, j + 1)) { cellMemo[k] = 0; return 0; }
     for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) venue = venue || venueBlock.get((i + a) + "," + (j + b));
     if (venue) res = venue.span === 2 && venue.i === i && venue.j === j ? 1 : 0;
     else {
@@ -158,7 +170,7 @@ const World = (() => {
   // ---------------------------------------------------------------- roads
   function rawV(i, j) { // vertical segment x=i*B, from node (i,j) to (i,j+1)
     if (i <= 0 || i >= cols || j < 0 || j >= rows) return 0;
-    if (i >= CITY.x0 && i <= CITY.x1 && j >= CITY.y0 && j < CITY.y1) {
+    if (inCity(i - 1, j) || inCity(i, j)) {
       const o = i - CITY.x0;
       if (o % 8 === 0) return 2;
       if (o % 2 === 1 && vGone(cellType((o - 1) >> 1, (j - CITY.y0) >> 1), (j - CITY.y0) & 1)) return 0;
@@ -169,7 +181,7 @@ const World = (() => {
   }
   function rawH(i, j) { // horizontal segment y=j*B, from node (i,j) to (i+1,j)
     if (j <= 0 || j >= rows || i < 0 || i >= cols) return 0;
-    if (j >= CITY.y0 && j <= CITY.y1 && i >= CITY.x0 && i < CITY.x1) {
+    if (inCity(i, j - 1) || inCity(i, j)) {
       const o = j - CITY.y0;
       if (o % 8 === 0) return 2;
       if (o % 2 === 1 && hGone(cellType((i - CITY.x0) >> 1, (o - 1) >> 1), (i - CITY.x0) & 1)) return 0;
@@ -248,13 +260,8 @@ const World = (() => {
     out.push({ x: l[0], y: l[1] });
     return out;
   }
-  // end: [i, j] grid node, or "name" of a junction (its position given in J below)
-  const J = {
-    beltSW: [64, 160], belt152: [64, 152], belt120: [64, 120], belt88: [64, 88], belt56: [64, 56], beltNW: [64, 42],
-    beltN86: [86, 34], beltN118: [118, 34], beltN166: [166, 34], beltNE: [196, 42], beltE47: [196, 47],
-    beltE56: [196, 56], beltE88: [196, 88], beltE104: [196, 104], beltE120: [196, 120], beltE152: [196, 152], beltSE: [196, 160],
-    airE: [229, 47], mesaJ: [213, 104], mesaFar: [244, 124]
-  };
+  // end: [i, j] grid node, or "name" of a junction (its position, in blocks, is in J)
+  const J = { airE: [229, 47], mesaJ: [213, 104], mesaFar: [244, 124] };
   function addPoly(name, cls, a, ctrl, b) {
     const endPos = e => typeof e === "string" ? J[e] : e;
     const pa = endPos(a), pb = endPos(b);
@@ -275,41 +282,73 @@ const World = (() => {
     if (db >= 0) attachMap.set(b[0] + "," + b[1] + "," + db, { p, fwd: false });
     return p;
   }
-  // Sundown Beltway: 6-lane expressway around Palm City
-  const BELT = "Sundown Beltway";
-  addPoly(BELT, 3, [70, 168], [[66, 167], [64, 163]], "beltSW");
-  addPoly(BELT, 3, "beltSW", [], "belt152");
-  addPoly(BELT, 3, "belt152", [], "belt120");
-  addPoly(BELT, 3, "belt120", [], "belt88");
-  addPoly(BELT, 3, "belt88", [], "belt56");
-  addPoly(BELT, 3, "belt56", [], "beltNW");
-  addPoly(BELT, 3, "beltNW", [[64.6, 37.5], [67, 34.6], [72, 34]], "beltN86");
-  addPoly(BELT, 3, "beltN86", [], "beltN118");
-  addPoly(BELT, 3, "beltN118", [], "beltN166");
-  addPoly(BELT, 3, "beltN166", [[188, 34], [193, 34.6], [195.4, 37.5]], "beltNE");
-  addPoly(BELT, 3, "beltNE", [], "beltE47");
-  addPoly(BELT, 3, "beltE47", [], "beltE56");
-  addPoly(BELT, 3, "beltE56", [], "beltE88");
-  addPoly(BELT, 3, "beltE88", [], "beltE104");
-  addPoly(BELT, 3, "beltE104", [], "beltE120");
-  addPoly(BELT, 3, "beltE120", [], "beltE152");
-  addPoly(BELT, 3, "beltE152", [], "beltSE");
-  addPoly(BELT, 3, "beltSE", [[196, 163], [194, 167]], [190, 168]);
-  // ramps into the avenues
-  for (const j of [56, 88, 120, 152]) { addPoly("Beltway ramp", 2, "belt" + j, [], [70, j]); addPoly("Beltway ramp", 2, "beltE" + j, [], [190, j]); }
-  for (const i of [86, 118, 166]) addPoly("Beltway ramp", 2, "beltN" + i, [], [i, 40]);
+  // Sundown Beltway: traced ~5 blocks outside the city's outline, from one end of Ocean Drive to the other
+  const C0 = { x: 128, y: 102 }, BELT = "Sundown Beltway";
+  const reach = ang => { let best = 0; for (let r = 8; r < 120; r += .5) { const i = Math.floor(C0.x + Math.cos(ang) * r), j = Math.floor(C0.y + Math.sin(ang) * r); if (inCity(i, j)) best = r; } return best; };
+  const ring = [];
+  { const raw = []; for (let ang = Math.PI * .66; ang <= Math.PI * 2.34; ang += .025) raw.push({ ang, r: Math.max(...[-.07, -.035, 0, .035, .07].map(d => reach(ang + d))) + 5.5 });
+    const near = (x, y) => { for (let a = 0; a < 8; a++) if (inCity(Math.floor(x + Math.cos(a * .785) * 3), Math.floor(y + Math.sin(a * .785) * 3))) return true; return inCity(Math.floor(x), Math.floor(y)); };
+    for (let k = 0; k < raw.length; k++) {
+      let sum = 0, n = 0;
+      for (let m = -4; m <= 4; m++) { const q = raw[Math.max(0, Math.min(raw.length - 1, k + m))]; sum += q.r; n++; }
+      let r = sum / n;
+      const ang = raw[k].ang;
+      while (r < 130 && near(C0.x + Math.cos(ang) * r, C0.y + Math.sin(ang) * r)) r += .5; // keep clear of the streets
+      ring.push([C0.x + Math.cos(ang) * r, C0.y + Math.sin(ang) * r]);
+    }
+    while (ring.length && ring[0][1] > 156) ring.shift(); // stop short of the coast: the ends curve down to Ocean Drive
+    while (ring.length && ring[ring.length - 1][1] > 156) ring.pop(); }
+  let ow = Infinity, oe = -Infinity;
+  for (let i = 0; i < cols; i++) if (rawH(i, CITY.y1)) { ow = Math.min(ow, i); oe = Math.max(oe, i + 1); }
+  const beltJ = new Map(), rampGrid = {};
+  const nearestRing = (x, y, dir = null) => { // index of the ring point nearest (x, y), or nearest the ray from (x, y) along dir
+    let best = 0, bd = Infinity;
+    ring.forEach(([rx, ry], k) => {
+      let d;
+      if (dir === null) d = Math.hypot(rx - x, ry - y);
+      else { const along = (rx - x) * DX[dir] + (ry - y) * DY[dir], perp = Math.abs(-(rx - x) * DY[dir] + (ry - y) * DX[dir]); d = along < 1 ? Infinity : perp * 4 + along; }
+      if (d < bd) { bd = d; best = k; }
+    });
+    return Math.min(ring.length - 4, Math.max(3, best));
+  };
+  const junction = (name, k) => { for (const [n, kk] of beltJ) if (Math.abs(kk - k) < 3) { J[name] = J[n]; return n; } beltJ.set(name, k); J[name] = ring[k]; return name; };
+  const alias = {};
+  const named = (name, x, y) => { alias[name] = junction(name, nearestRing(x, y)); };
+  const ramps = [];
+  const rampAt = (side, line) => { // outermost city node on an avenue, heading out of town
+    let node = null;
+    if (side === "N") { for (let j = CITY.y0; j <= CITY.y1 && !node; j++) if (rawV(line, j)) node = [line, j]; }
+    if (side === "W") { for (let i = CITY.x0; i <= CITY.x1 && !node; i++) if (rawH(i, line)) node = [i, line]; }
+    if (side === "E") { for (let i = CITY.x1; i >= CITY.x0 && !node; i--) if (rawH(i - 1, line)) node = [i, line]; }
+    if (!node) return;
+    const dir = { N: 3, W: 2, E: 0 }[side], name = "ramp" + side + line;
+    alias[name] = junction(name, nearestRing(node[0], node[1], dir));
+    rampGrid[name] = node;
+    ramps.push({ name, node });
+  };
+  for (const j of [56, 88, 120, 152]) { rampAt("W", j); rampAt("E", j); }
+  for (const i of [86, 118, 166]) rampAt("N", i);
+  named("beltNW", 66, 46); named("beltNE", 193, 50); named("beltMesa", 194, 104);
+  { // lay the ring down as poly roads split at the junctions
+    const cuts = [...new Set(beltJ.values())].sort((a, b) => a - b), at = k => [...beltJ].find(([, kk]) => kk === k)[0];
+    addPoly(BELT, 3, [ow, CITY.y1], [[ow - 3.5, CITY.y1 - .3], [ring[0][0] + .3, (ring[0][1] + CITY.y1) / 2], ...ring.slice(0, cuts[0]).filter((q, m) => m % 2 === 0)], at(cuts[0]));
+    for (let c = 0; c + 1 < cuts.length; c++) addPoly(BELT, 3, at(cuts[c]), ring.slice(cuts[c] + 1, cuts[c + 1]).filter((q, m) => m % 2 === 0), at(cuts[c + 1]));
+    addPoly(BELT, 3, at(cuts[cuts.length - 1]), ring.slice(cuts[cuts.length - 1] + 1).filter((q, m) => m % 2 === 0).concat([[ring[ring.length - 1][0] - .3, (ring[ring.length - 1][1] + CITY.y1) / 2], [oe + 3.5, CITY.y1 - .3]]), [oe, CITY.y1]);
+  }
+  for (const r of ramps) addPoly("Beltway ramp", 2, alias[r.name], [], r.node);
+  const JN = n => alias[n] || n;
   // expressways out to the towns
-  addPoly("Route 1", 3, "belt88", [[56, 88], [47, 84], [38, 76], [30, 69]], [24, 66]);
-  addPoly("Route 9", 3, "beltE88", [[201, 89], [205, 92.5]], [208, 94]);
+  addPoly("Route 1", 3, JN("rampW88"), [[56, 88], [47, 84], [38, 76], [30, 69]], [24, 66]);
+  addPoly("Route 9", 3, JN("rampE88"), [[201, 89], [205, 92.5]], [208, 94]);
   // winding country roads
-  addPoly("Lakeshore Road", 1, [19, 60], [[19, 52], [20.5, 43], [22.6, 34], [25.4, 27], [29, 24.1], [37, 24], [44, 24.6], [51, 27], [57, 32.5], [61.5, 38]], "beltNW");
-  addPoly("Timber Trail", 1, [19, 70], [[19.5, 78], [23, 90], [29, 103], [37, 116], [46, 131], [55, 145], [60.5, 151]], "belt152");
-  addPoly("Airfield Way", 2, "beltE47", [[205, 47], [220, 47]], "airE");
+  addPoly("Lakeshore Road", 1, [19, 60], [[19, 52], [20.5, 43], [22.6, 34], [25.4, 27], [29, 24.1], [37, 24], [44, 24.6], [51, 27], [57, 33.5]], JN("beltNW"));
+  addPoly("Timber Trail", 1, [19, 70], [[19.5, 78], [23, 90], [29, 103], [37, 116], [46, 131], [55, 145]], JN("rampW152"));
+  addPoly("Airfield Way", 2, JN("beltNE"), [[205, 47], [220, 47]], "airE");
   addPoly("Airfield Road", 1, [218, 96], [[225, 95], [233, 89], [238.5, 80], [240, 69], [237.5, 59], [233, 51.5]], "airE");
-  addPoly("Mesa Road", 1, "beltE104", [[201, 104], [208, 104]], "mesaJ");
+  addPoly("Mesa Road", 1, JN("beltMesa"), [[201, 104], [208, 104]], "mesaJ");
   addPoly("Mesa Road", 1, [213, 102], [], "mesaJ");
   addPoly("Mesa Road", 1, "mesaJ", [[220, 104], [226, 104.2], [233, 108], [239.5, 115]], "mesaFar");
-  addPoly("Mesa Road", 1, "mesaFar", [[247, 133], [246, 145], [238, 155], [224, 161.5], [210, 160], [201.5, 155]], "beltE152");
+  addPoly("Mesa Road", 1, "mesaFar", [[247, 133], [246, 145], [238, 155], [224, 161.5], [210, 160]], JN("rampE152"));
   // spatial index of segments by block
   const polyIndex = new Map();
   for (const p of polys) {
@@ -404,8 +443,8 @@ const World = (() => {
   function laneOffset(c, lane) { return c === 3 ? (lane ? 38 : 14) : c === 2 ? (lane ? 34 : 12) : 15; }
 
   // ---------------------------------------------------------------- names
-  const AVE_V = ["Westgate Blvd", "Alder Ave", "Birch Ave", "Cedar Ave", "Dune Ave", "Elm Ave", "Fig Ave", "Grove Ave", "Holly Ave", "Iris Ave", "Juniper Ave", "Kingsway", "Laurel Ave", "Mesa Ave", "Navy Ave", "Eastgate Blvd"];
-  const AVE_H = ["Ridge Road", "Terrace Ave", "Crown Ave", "Hillcrest Ave", "Grand Ave", "Union Ave", "Market St", "Commerce Ave", "Central Ave", "Mission Ave", "Harbor Ave", "Palm Boulevard", "Sunset Ave", "Marina Ave", "Seaview Ave", "Coral Ave", "Ocean Drive"];
+  const AVE_V = ["Pioneer Ave", "Westgate Blvd", "Alder Ave", "Birch Ave", "Cedar Ave", "Dune Ave", "Elm Ave", "Fig Ave", "Grove Ave", "Holly Ave", "Iris Ave", "Juniper Ave", "Kingsway", "Laurel Ave", "Mesa Ave", "Navy Ave", "Eastgate Blvd", "Frontier Blvd"];
+  const AVE_H = ["Summit Road", "Ridge Road", "Terrace Ave", "Crown Ave", "Hillcrest Ave", "Grand Ave", "Union Ave", "Market St", "Commerce Ave", "Central Ave", "Mission Ave", "Harbor Ave", "Palm Boulevard", "Sunset Ave", "Marina Ave", "Seaview Ave", "Coral Ave", "Ocean Drive"];
   const ST_V = ["Ashby", "Bowery", "Carver", "Delmar", "Ellis", "Fulton", "Garnet", "Hayes", "Irving", "Jasper", "Kearny", "Larkin", "Mason", "Noriega", "Ortega", "Pacheco", "Quintara", "Rivera", "Steiner", "Taraval", "Ulloa", "Vicente", "Wawona", "Yorba"];
   const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
   function streetName(x, y) {
@@ -419,12 +458,12 @@ const World = (() => {
     const town = townAt(fi, fj);
     if (useV) {
       if (town) return i === Math.round((town.x0 + town.x1) / 2) ? "Main Street" : ST_V[mod(i, ST_V.length)] + " Road";
-      if (i >= CITY.x0 && i <= CITY.x1 && fj >= CITY.y0 && fj < CITY.y1) return (i - CITY.x0) % 8 === 0 ? AVE_V[(i - CITY.x0) / 8] : ST_V[mod(i - CITY.x0, ST_V.length)] + " Street";
+      if (inCity(i - 1, fj) || inCity(i, fj)) return (i - CITY.x0) % 8 === 0 ? AVE_V[(i - CITY.x0) / 8] : ST_V[mod(i - CITY.x0, ST_V.length)] + " Street";
       return vc === 2 ? "Route " + (1 + mod(i - CITY.x0, 256) / 32 * 2 | 0) : "County Road " + (100 + (i >> 4));
     }
     if (useH) {
       if (town) return town.name + " " + ord(1 + j - town.y0) + " St";
-      if (j >= CITY.y0 && j <= CITY.y1 && fi >= CITY.x0 && fi < CITY.x1) return (j - CITY.y0) % 8 === 0 ? AVE_H[(j - CITY.y0) / 8] : ord(1 + j - CITY.y0) + " Street";
+      if (inCity(fi, j - 1) || inCity(fi, j)) return (j - CITY.y0) % 8 === 0 ? AVE_H[(j - CITY.y0) / 8] : ord(1 + j - CITY.y0) + " Street";
       return hc === 2 ? "Highway " + (10 + mod(j - CITY.y0, 192) / 32 * 10) : "County Road " + (200 + (j >> 4));
     }
     return null;
@@ -455,7 +494,7 @@ const World = (() => {
     { id: "s5", x: 230 * B + 190, y: 124 * B, a: -Math.PI / 2, name: "Coyote Canyon" },
     { id: "s6", x: 50 * B, y: 40 * B + 190, a: Math.PI, name: "Timberline Launch" },
     { id: "s7", x: 110 * B, y: 170.6 * B, a: 0, name: "Boardwalk Bash" },
-    { id: "s8", x: 192 * B + 160, y: 120 * B + 190, a: 0, name: "County Line Kicker" }
+    { id: "s8", x: 202 * B + 160, y: 130 * B, a: 0, name: "County Line Kicker" }
   ];
   const stuntNear = (i, j) => STUNTS.filter(s => Math.abs(s.x - (i + .5) * B) < B * 1.6 && Math.abs(s.y - (j + .5) * B) < B * 1.6);
 
@@ -493,7 +532,7 @@ const World = (() => {
   const PR = { pine: 7, oak: 8, palm: 4, bush: 0, cactus: 4, rock: 8, lamp: 2, bench: 0, hydrant: 2, bin: 3, umbrella: 0, towel: 0, planter: 6, fountain: 26, chimney: 9, pump: 4, plane: 34, tower: 0, wheel: 40, crane: 0, net: 0, stump: 3, log: 5, tent: 9 };
   const lotCache = new Map();
   function lotOrigin(i, j) { // → [ox, oy, width, height] in blocks
-    if (inRect(CITY, i, j)) {
+    if (inCity(i, j)) {
       const cx = (i - CITY.x0) >> 1, cy = (j - CITY.y0) >> 1, t = cellType(cx, cy);
       const x0 = CITY.x0 + 2 * cx, y0 = CITY.y0 + 2 * cy, a = i - x0, b = j - y0;
       if (t === 1) return [x0, y0, 2, 2];
@@ -1131,13 +1170,13 @@ const World = (() => {
     { id: "strip", name: "Palm Strip Sprint", kind: "City circuit", via: [[106, 128], [126, 128], [126, 112], [102, 112], [102, 128], [106, 128]], laps: 1, prize: 1200, model: "comet" },
     { id: "downtown", name: "Downtown Circuit", kind: "2-lap circuit", via: [[118, 88], [142, 88], [142, 104], [118, 104], [118, 88]], laps: 2, prize: 2200, model: "velo" },
     { id: "riverrun", name: "River Run", kind: "Bridge circuit", via: [[134, 96], [174, 96], [174, 120], [134, 120], [134, 96]], laps: 1, prize: 1800, model: "stallion" },
-    { id: "ocean", name: "Ocean Drive Dash", kind: "Coastal sprint", via: [[78, 168], [182, 168]], laps: 1, prize: 1500, model: "comet" },
-    { id: "terrace", name: "Terrace Loop", kind: "Hill circuit", via: [[86, 48], [118, 48], [118, 64], [86, 64], [86, 48]], laps: 1, prize: 1300, model: "stallion" },
-    { id: "beltway", name: "Beltway Blast", kind: "Expressway sprint", via: [[86, 40], "beltN86", "beltN166", "beltE152", [190, 152]], laps: 1, prize: 2600, model: "velo" },
-    { id: "pines", name: "Pinewood Run", kind: "Forest rally", via: [[19, 62], [19, 60], "beltNW", "belt88", [24, 66], [19, 66], [19, 62]], laps: 1, prize: 2400, model: "mesa" },
-    { id: "dunes", name: "Redrock Rally", kind: "Desert rally", via: [[213, 100], [213, 102], "mesaJ", "mesaFar", "beltE152", "beltE104", "mesaJ", [213, 102], [213, 100]], laps: 1, prize: 2400, model: "rancher" },
+    { id: "ocean", name: "Ocean Drive Dash", kind: "Coastal sprint", via: [[ow + 2, CITY.y1], [oe - 2, CITY.y1]], laps: 1, prize: 1500, model: "comet" },
+    { id: "terrace", name: "Terrace Loop", kind: "Hill circuit", via: [[86, 56], [110, 56], [110, 72], [86, 72], [86, 56]], laps: 1, prize: 1300, model: "stallion" },
+    { id: "beltway", name: "Beltway Blast", kind: "Expressway sprint", via: [rampGrid.rampN86, JN("rampN86"), JN("rampN166"), JN("rampE152"), rampGrid.rampE152], laps: 1, prize: 2600, model: "velo" },
+    { id: "pines", name: "Pinewood Run", kind: "Forest rally", via: [[19, 62], [19, 60], JN("beltNW"), JN("rampW88"), [24, 66], [19, 66], [19, 62]], laps: 1, prize: 2400, model: "mesa" },
+    { id: "dunes", name: "Redrock Rally", kind: "Desert rally", via: [[213, 100], [213, 102], "mesaJ", "mesaFar", JN("rampE152"), JN("beltMesa"), "mesaJ", [213, 102], [213, 100]], laps: 1, prize: 2400, model: "rancher" },
     { id: "drag", name: "Airfield Drag", kind: "Drag race", points: [[201 * B, 50 * B], [228.5 * B, 50 * B]], laps: 1, prize: 900, model: "phantom" },
-    { id: "tour", name: "Sundown Grand Tour", kind: "Cross-county", via: [[118, 44], [118, 40], "beltN118", "beltNW", [19, 60], [19, 66], [24, 66], "belt88", [70, 88], [118, 88], [118, 44]], laps: 1, prize: 5000, model: "velo" }
+    { id: "tour", name: "Sundown Grand Tour", kind: "Cross-county", via: [[118, 72], rampGrid.rampN118, JN("rampN118"), JN("beltNW"), [19, 60], [19, 66], [24, 66], JN("rampW88"), rampGrid.rampW88, [118, 88], [118, 72]], laps: 1, prize: 5000, model: "velo" }
   ];
   const raceCache = new Map();
   function raceRoute(rc) {

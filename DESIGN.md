@@ -47,7 +47,7 @@ row 0 ┌────────────── PINEWOOD FOREST ────
 ```
 
 **Regions** (block coordinates, `World.region(i, j)`):
-- **City** `x 70–190, y 40–168`. Districts: North Terrace (villas, gardens), Old West End (shops, row houses), Midtown (apartments), Downtown (towers, plazas), Palm District (motels, start area), East Foundry (industry, docks, east of the river) and Southbank (resort strip on the beach).
+- **City.** Bounding box `x 62–198, y 32–168`, but the real outline is `cityShape()`: a lumpy, noise-shaped blob (~12,000 blocks) that widens along the coast in the south. Streets exist only next to city blocks, so the edge is ragged. Districts: North Terrace (villas, gardens), Old West End (shops, row houses), Midtown (apartments), Downtown (towers, plazas), Palm District (motels, start area), East Foundry (industry, docks, east of the river) and Southbank (resort strip on the beach).
 - **Towns.** Pinecrest (forest, `14–24 × 60–70`) and Dustwater (desert, `208–218 × 92–102`), each with services.
 - **Airport** `198–230 × 40–56`. Open tarmac with runways and hangars, plus a drag strip.
 - **Forest** to the west and north, with a lake. **Desert** to the east and south-east, with mesas and stunt ramps. The boundary is a wavy diagonal.
@@ -56,7 +56,7 @@ row 0 ┌────────────── PINEWOOD FOREST ────
 **Roads** come in two kinds.
 - **City and town grid.** Axis-aligned streets on block boundaries. `vroad(i, j)` and `hroad(i, j)` return 0 for none, 1 for a street (half-width 30) or 2 for an avenue (half-width 46). Avenues run every 8 blocks. The city is cut into 2×2 cells, and each cell can merge into one 2×2 lot, two 2×1 or 1×2 lots, or a single 2×1 or 1×2 lot. Merging removes streets, so blocks vary in size and many junctions are T-junctions.
 - **Curved roads.** Catmull-Rom splines between graph nodes (`World.polys`). Classes: 1 country road, 2 ramp or boulevard, 3 expressway (6 lanes, half-width 54, concrete median).
-  - **Sundown Beltway:** a ring around Palm City with ramps into 11 avenues and a highway bridge over the river.
+  - **Sundown Beltway:** traced about 5 blocks outside the city outline (sampled by angle, smoothed and pushed clear of streets). It runs from the west end of Ocean Drive to the east end, with ramps into 11 avenues and a bridge over the river. Its junctions are generated, and other roads join it by name (`JN("rampW88")`, `JN("beltNW")` and so on).
   - **Route 1 and Route 9:** expressways to Pinecrest and Dustwater.
   - **Country roads:** Lakeshore Road, Timber Trail, Mesa Road, Airfield Road and Airfield Way.
   - A curved road ends at a city/town grid node (leaving along an axis, so lanes, lights and crosswalks line up) or at a free junction.

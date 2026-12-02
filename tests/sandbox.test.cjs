@@ -24,15 +24,20 @@ function start(storage = new Map()) {
   return { game, world, ent, data, step, storage, enterStarter, visit };
 }
 
-test("the county is big: 256×192 blocks with a 15,360-block city, forest, desert, beach and water", () => {
+test("the county is big: 256×192 blocks with an organic ~12,000-block city, forest, desert, beach and water", () => {
   const { world } = start();
   assert.equal(world.width, 81920);
   assert.equal(world.height, 61440);
   const count = {};
   for (let i = 0; i < world.cols; i++) for (let j = 0; j < world.rows; j++) { const r = world.region(i, j); count[r] = (count[r] || 0) + 1; }
-  assert.equal(count.city, 15360);
+  assert.ok(count.city > 11000, "city is big");
+  // the outline is irregular: rows of the city have different widths and starts
+  const rowsW = new Set(), rowsStart = new Set();
+  for (let j = 40; j < 168; j += 4) { let a = -1, n = 0; for (let i = 0; i < world.cols; i++) if (world.region(i, j) === "city") { n++; if (a < 0) a = i; } rowsW.add(n); rowsStart.add(a); }
+  assert.ok(rowsW.size > 15 && rowsStart.size > 12, "outline is not a rectangle");
   for (const r of ["forest", "desert", "beach", "ocean", "town", "airport"]) assert.ok(count[r] > 0, r);
   assert.ok(world.water(world.riverX(100 * 320), 100 * 320), "river runs through the city");
+  for (const v of world.places) if (["clothes", "guns", "spray", "dealer", "hospital", "police"].includes(v.service) && !v.noLot) assert.ok(["city", "town"].includes(world.region(v.i, v.j)), v.id + " is in town");
   assert.equal(world.packages.length, 50);
 });
 
@@ -87,7 +92,9 @@ test("curved expressways and country roads connect the county", () => {
 
 test("traffic drives the expressway", () => {
   const { game, world, ent, step } = start();
-  game.p.x = 62 * 320; game.p.y = 104 * 320;
+  const belt = world.polys.filter(p => p.name === "Sundown Beltway").sort((a, b) => b.len - a.len)[0], mid = belt.pts[belt.pts.length >> 1];
+  const q = belt.pts[(belt.pts.length >> 1) + 1], l = Math.hypot(q.x - mid.x, q.y - mid.y);
+  game.p.x = mid.x - (q.y - mid.y) / l * 200; game.p.y = mid.y + (q.x - mid.x) / l * 200; // beside the road, not on it
   step(60 * 20);
   const cars = ent.vehicles.filter(v => v.ai && v.ai.kind === "traffic");
   assert.ok(cars.length >= 3, "highway traffic spawned");
