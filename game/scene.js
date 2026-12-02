@@ -482,7 +482,13 @@ const Scene = (() => {
       if (nav.path && nav.path.length > 2) { const q = nav.path.find((pt, k) => k > 0 && hyp(pt.x - pb.x, pt.y - pb.y) > 70) || tg; nx = q.x; ny = q.y; }
       const a = Math.atan2(ny - pb.y, nx - pb.x), d = hyp(tg.x - pb.x, tg.y - pb.y);
       if (d > 60) { c.save(); c.translate(pb.x + Math.cos(a) * 34, pb.y + Math.sin(a) * 34); c.rotate(a); c.scale(1.5, 1.5); A.poly(c, [[-6, -5], [8, 0], [-6, 5], [-3, 0]], "#25392e"); A.poly(c, [[-4, -3], [5, 0], [-4, 3], [-2, 0]], r ? "#ffcf6a" : "#ffe28a"); c.restore(); }
-      if (!r && (G.S.way || G.S.delivery || (tx && tx.stage === "drop"))) { c.strokeStyle = "#ffe28a"; c.lineWidth = 3; c.setLineDash([6, 5]); c.beginPath(); c.arc(tg.x, tg.y, 34, 0, 7); c.stroke(); c.setLineDash([]); }
+      const fj = G.S.fbi.job;
+      if (!r && fj && fj.kind === "tail" && fj.car) { // the bagman: a ring that reddens as he starts to notice you
+        const k = Math.min(1, (fj.near || 0) / 2.5);
+        c.strokeStyle = k > 0 ? "rgba(255," + Math.round(200 - k * 140) + ",80," + (.6 + .4 * Math.abs(Math.sin(t * (4 + k * 10)))) + ")" : "#8fb4ff"; c.lineWidth = 3; c.setLineDash([6, 5]);
+        c.beginPath(); c.arc(fj.car.x, fj.car.y, 30, 0, 7); c.stroke(); c.setLineDash([]);
+      }
+      if (!r && (G.S.way || G.S.delivery || (tx && tx.stage === "drop") || (fj && fj.kind !== "tail"))) { c.strokeStyle = "#ffe28a"; c.lineWidth = 3; c.setLineDash([6, 5]); c.beginPath(); c.arc(tg.x, tg.y, 34, 0, 7); c.stroke(); c.setLineDash([]); }
     }
     if (E.heli) A.heli(c, E.heli, t);
     if (under) tunnelMask(under, t);
@@ -490,13 +496,15 @@ const Scene = (() => {
     const cut = G.S.cut;
     if (cut && (cut.kind === "sprayIn" || cut.kind === "sprayOut")) {
       const k = Math.min(1, cut.t / cut.dur), closed = cut.kind === "sprayIn" ? Math.min(1, k * 1.6) : Math.max(0, 1 - k * 1.6);
-      const L = W.lot(cut.venue.i, cut.venue.j), bay = L.ground.find(g => g.kind === "bay");
+      const vb = cut.venue.bay, L = vb ? null : W.lot(cut.venue.i, cut.venue.j), bay = vb ? { x: -vb.w / 2, y: -vb.h / 2, w: vb.w, h: vb.h } : L.ground.find(g => g.kind === "bay");
+      if (vb) { c.save(); c.translate(vb.x, vb.y); c.rotate(vb.a + Math.PI / 2); } // a Marina bay, turned to its street
       if (bay) {
         A.rect(c, bay.x - 6, bay.y, bay.w + 12, bay.h * closed, "#5b6461");
         for (let y = bay.y; y < bay.y + bay.h * closed; y += 5) A.rect(c, bay.x - 6, y, bay.w + 12, 1, "#3e4644");
         A.rect(c, bay.x - 6, bay.y + bay.h * closed - 3, bay.w + 12, 3, "#e0b13e");
-        if (cut.kind === "sprayOut" && k < .7) for (let n = 0; n < 6; n++) A.ellipse(c, cut.x + Math.sin(t * 7 + n) * 18, cut.y + Math.cos(t * 5 + n * 2) * 22, 2, 2, "#fff8d0");
+        if (cut.kind === "sprayOut" && k < .7 && !vb) for (let n = 0; n < 6; n++) A.ellipse(c, cut.x + Math.sin(t * 7 + n) * 18, cut.y + Math.cos(t * 5 + n * 2) * 22, 2, 2, "#fff8d0");
       }
+      if (vb) c.restore();
     }
     if (cut && cut.kind === "reveal") for (let n = 0; n < 10; n++) { const a = t * 2 + n * .63; A.ellipse(c, cut.x + Math.cos(a) * 40, cut.y + Math.sin(a) * 30, 1.6, 1.6, "#fff4c0"); }
     // time of day

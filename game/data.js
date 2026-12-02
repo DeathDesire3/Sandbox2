@@ -17,6 +17,7 @@ const Data = (() => {
     hauler: { name: "Hauler", cls: "Truck", style: "truck", len: 54, wid: 20, max: 265, accel: 95, grip: 5.2, steer: 1.9, mass: 3, hp: 2200, price: 40000 },
     bus: { name: "Coach", cls: "Bus", style: "bus", len: 66, wid: 20, max: 250, accel: 85, grip: 5, steer: 1.7, mass: 3.4, hp: 2500, price: 0 },
     police: { name: "Interceptor", cls: "Police", style: "police", len: 32, wid: 16, max: 470, accel: 225, grip: 7, steer: 2.9, mass: 1.25, hp: 1200, price: 0 },
+    fbi: { name: "Bureau SUV", cls: "Federal", style: "suv", len: 35, wid: 18, max: 455, accel: 215, grip: 6.6, steer: 2.6, mass: 1.6, hp: 1700, price: 0 },
     medic: { name: "Medic", cls: "Ambulance", style: "medic", len: 40, wid: 18, max: 345, accel: 150, grip: 5.8, steer: 2.4, mass: 1.6, hp: 1400, price: 0 },
     bike: { name: "Sprint 600", cls: "Motorbike", style: "bike", len: 20, wid: 7, max: 490, accel: 265, grip: 8, steer: 3.5, mass: .45, hp: 350, price: 14000, bike: true }
   };

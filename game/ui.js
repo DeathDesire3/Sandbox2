@@ -254,6 +254,7 @@
     if (S === "food" || S === "mart") return foodMenu(v);
     if (S === "police") return simpleMenu(v, [{ name: "Make a donation", sub: G.wanted.level ? "Clear your wanted level" : "You're not wanted right now", price: 1500 * Math.max(1, G.wanted.level), act: () => { if (!G.wanted.level) { toast("Nothing to settle"); return; } if (G.p.cash < 1500 * G.wanted.level) { toast("Not enough cash"); return; } G.p.cash -= 1500 * G.wanted.level; G.setWanted(0); toast("The paperwork got lost…"); shopMenu(v, true); } }]);
     if (S === "dispatch") return dispatchMenu(v);
+    if (S === "fbi") return fbiMenu(v);
     G.closeShop();
   }
   function rowsHTML(list) {
@@ -294,10 +295,11 @@
       game += '<div class="actions">' + (live ? '<button class="btn primary" id="bjHit">Hit</button><button class="btn" id="bjStand">Stand</button>' + (bj.you.length === 2 && G.p.cash >= bj.bet ? '<button class="btn" id="bjDouble">Double</button>' : "") : '<button class="btn primary" id="bjDeal">Deal · $' + cs.bet.toLocaleString() + "</button>") + "</div>";
     }
     const net = G.S.stats.casino || 0;
-    const sheet = frame(v.name, "CASINO · THE FAMILY WELCOMES YOU", cashline() +
+    const fed = v.house === "fbi";
+    const sheet = frame(v.name, fed ? "CASINO · SKY PARK LEVEL 57" : "CASINO · THE FAMILY WELCOMES YOU", cashline() +
       '<div class="tabs">' + [["slots", "Slots"], ["roulette", "Roulette"], ["blackjack", "Blackjack"]].map(([k, n]) => '<button data-game="' + k + '"' + (cs.game === k ? ' class="on"' : "") + ">" + n + "</button>").join("") + "</div>" +
       '<h3>Bet</h3><div class="tabs chips">' + chips + "</div>" + '<div class="casino">' + game + "</div>" +
-      '<p class="small">Max bet $' + C.MAX_BET.toLocaleString() + ". Your lifetime winnings here: " + (net >= 0 ? "+$" : "−$") + Math.abs(net).toLocaleString() + ". Owned and operated by the Giorno Family.</p>");
+      '<p class="small">Max bet $' + C.MAX_BET.toLocaleString() + ". Your lifetime casino winnings: " + (net >= 0 ? "+$" : "−$") + Math.abs(net).toLocaleString() + (fed ? ". The high-roller tables by the window are where the Giorno money men play — always with somebody else's cash.</p>" : ". Owned and operated by the Giorno Family.</p>"));
     const again = () => casinoMenu(v);
     sheet.querySelectorAll("[data-game]").forEach(b => b.onclick = () => { cs.game = b.dataset.game; cs.last = null; Sfx.click(); again(); });
     sheet.querySelectorAll("[data-bet]").forEach(b => b.onclick = () => { cs.bet = +b.dataset.bet; Sfx.click(); again(); });
@@ -320,6 +322,22 @@
     const armed = G.canRob();
     if (!v.mall) list.push({ name: "Rob the register", sub: armed ? "Point your " + D.weapons[G.p.cur].name + " at the cashier (+2★)" : "You'd need a gun in your hand", tag: "$$$", disabled: !armed, act: () => G.rob() });
     const sheet = frame(v.name, v.kind.toUpperCase(), cashline() + rowsHTML(list) + "<p>Health " + Math.round(G.p.hp) + " / 100</p>");
+    bindRows(sheet, list);
+  }
+  function fbiMenu(v) { // the field office: the Giorno case file, and work for an informant
+    const F = G.S.fbi, J = G.FBI_JOBS, ev = Math.round(F.ev), gbar = (n, col) => '<span class="gbar"><span class="fill" style="width:' + Math.max(2, Math.min(100, n)) + "%;background:" + col + '"></span></span>';
+    const list = [];
+    if (F.job) list.push({ name: "Call off the current job", sub: J[F.job.kind].name, tag: "", act: () => { G.fbiQuit(); shopMenu(v, true); } });
+    else if (F.raided) list.push({ name: J.tail.name, sub: "The Family is rebuilding. The Bureau still pays for eyes on its couriers.", tag: "+" + money(1500), act: () => G.fbiStart("tail") });
+    else {
+      list.push({ name: J.tail.name, sub: J.tail.sub + (F.tails ? " · done " + F.tails + "×" : ""), tag: "+" + money(J.tail.pay), act: () => G.fbiStart("tail") });
+      list.push({ name: J.wire.name, sub: F.wire ? "Done · the salon is bugged" : J.wire.sub, tag: F.wire ? "✓" : "+" + money(J.wire.pay), disabled: F.wire, act: () => G.fbiStart("wire") });
+      list.push({ name: J.raid.name, sub: ev >= 100 ? J.raid.sub + " Lose any heat before you get there." : "Needs the full case · evidence " + ev + "%", tag: "+" + money(J.raid.pay), disabled: ev < 100, act: () => G.fbiStart("raid") });
+    }
+    const file = F.raided
+      ? "<p><b>Case closed.</b> The raid on the Giorno Grand Casino put the Family's lieutenants in federal custody. The Godfather is still out there.</p>"
+      : "<p>The Giorno Family washes its casino take through <b>Bayfront Sands</b>. They don't know the Bureau has run the Sands for two years. Help us build the case and we'll pay — and the Family never learns your name.</p>";
+    const sheet = frame(v.name, "OPERATION HIGH ROLLER · CASE FILE", '<div class="gstats"><span>Evidence<b>' + ev + "%</b>" + gbar(ev, "#8fb4ff") + "</span><span>Bagmen tailed<b>" + F.tails + "</b></span><span>Salon wired<b>" + (F.wire ? "Yes" : "No") + "</b></span></div>" + file + rowsHTML(list));
     bindRows(sheet, list);
   }
   function dispatchMenu(v) {
@@ -709,6 +727,12 @@
     let job = "";
     if (!r && S.taxi) job = S.taxi.stage === "pickup" ? "TAXI · pick up the fare (green ring)" : S.taxi.stage === "drop" ? "TAXI · " + esc(S.taxi.dest.name) + " · " + Math.max(0, Math.ceil(S.taxi.timer)) + "s · streak " + S.taxi.streak : "TAXI · finding a fare…";
     else if (!r && S.delivery) { const dv = W.byId[S.delivery.dest]; job = "CARGO → " + esc(dv.name) + " · " + (distTo(dv) / 8000).toFixed(1) + " km" + (p.car ? "" : " · get a vehicle"); }
+    else if (!r && S.fbi.job) {
+      const j = S.fbi.job, km = q => (distTo(q) / 8000).toFixed(1) + " km";
+      if (j.kind === "tail") job = j.phase === "go" ? "FBI · find the bagman's car in Chinatown · " + km(W.byId.temple) : "FBI · TAIL · " + Math.round(distTo(j.car) / 8) + " m" + (j.near > .6 ? ' · <b class="warn">TOO CLOSE</b>' : j.far > 3 ? ' · <b class="warn">LOSING HIM</b>' : "");
+      else if (j.kind === "wire") job = j.phase === "go" ? "FBI · get to Bayfront Sands · " + km(W.byId.sands) : "FBI · plant the wire by the salon door" + (j.prog > 0 ? " · " + Math.round(j.prog / 4 * 100) + "%" : " · on foot, unseen");
+      else job = j.phase === "go" ? "FBI · meet the task force at the Giorno Grand Casino · " + km(W.byId.casino) : "FBI RAID · " + (j.left ?? "") + " gunmen left";
+    }
     jh.hidden = !job;
     if (job && jh.innerHTML !== job) jh.innerHTML = job;
     // cinema

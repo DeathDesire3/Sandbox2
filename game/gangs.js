@@ -145,6 +145,17 @@ const Gangs = (() => {
     st.strength.giorno = Math.min(100, st.strength.giorno + amount / 2500);
   }
   function arrested(p) { if (st.stats[p.gang]) st.stats[p.gang].arrests++; }
+  // the FBI's raid on the Giorno Grand Casino: lieutenants arrested, turf and strength lost, the bought cops lie low a while
+  function fbiRaid() {
+    st.raided = 1800;
+    st.strength.giorno = Math.max(5, st.strength.giorno - 40);
+    const lts = st.notables.filter(n => n.gang === "giorno" && n.rank === "lieutenant" && n.alive).slice(0, 2);
+    for (const n of lts) { n.alive = false; n.wait = RESPAWN_S * 2; st.stats.giorno.arrests++; }
+    let lost = 0;
+    st.turf.forEach((o, k) => { if (o === "giorno" && W.hash(k, 7, 99) < .4) { st.turf[k] = ""; st.hold[k] = 50; lost++; } });
+    news("FBI raid on the Giorno Grand Casino. " + (lts.length ? lts.map(n => n.name).join(" and ") + " arrested; " : "") + "the Family loses its grip on " + lost + " blocks.");
+    return { arrested: lts.map(n => n.name), lost };
+  }
   function playerDied() { for (const g of IDS) st.heat[g] *= .6; }
 
   // ---------------------------------------------------------------- turf
@@ -204,6 +215,7 @@ const Gangs = (() => {
   }
   function step(dt, G) {
     Gref = G;
+    if (st.raided > 0) st.raided = Math.max(0, st.raided - dt);
     const here = G ? ownerAt((G.p.car || G.p).x, (G.p.car || G.p).y) : null;
     for (const g of IDS) {
       st.heat[g] = Math.max(0, st.heat[g] - dt * (here === g ? .05 : .12)); // cools off, slower in their turf
@@ -278,7 +290,7 @@ const Gangs = (() => {
       };
     });
   }
-  function save() { return { heat: st.heat, strength: st.strength, stats: st.stats, turf: st.turf, hold: st.hold, notables: st.notables, news: st.news, bossSpot: st.bossSpot, take: st.take }; }
+  function save() { return { raided: st.raided || 0, heat: st.heat, strength: st.strength, stats: st.stats, turf: st.turf, hold: st.hold, notables: st.notables, news: st.news, bossSpot: st.bossSpot, take: st.take }; }
   function load(d) {
     st = fresh();
     if (!d) return;
@@ -292,13 +304,14 @@ const Gangs = (() => {
       if (Array.isArray(d.notables)) for (const n of d.notables) { const m = st.notables.find(q => q.id === n.id); if (m) Object.assign(m, { name: n.name, alive: !!n.alive, wait: +n.wait || 0, next: +n.next || 0 }); }
       if (Array.isArray(d.news)) st.news = d.news.slice(0, 30);
       if (d.take) st.take = { casino: +d.take.casino || 0, protection: +d.take.protection || 0 };
+      st.raided = +d.raided || 0;
       if (Number.isInteger(d.bossSpot) && GANGS.giorno.bossSpots[d.bossSpot]) { st.bossSpot = d.bossSpot; const b = st.notables.find(n => n.id === "giorno-boss"); [b.i, b.j] = GANGS.giorno.bossSpots[d.bossSpot]; }
     } catch { st = fresh(); }
   }
   return {
     GANGS, IDS, WAR, WAR_NAME, BOUNTY, CELL,
     isMafia: g => !!(GANGS[g] && GANGS[g].mafia),
-    ownerAt, cellAt, war, addHeat, take, killed, hurt, crime, arrested, playerDied, step, pushTurf,
+    ownerAt, cellAt, war, addHeat, take, killed, hurt, crime, arrested, playerDied, step, pushTurf, fbiRaid, raided: () => (st.raided || 0) > 0,
     look, gun, cells, hideouts, report, news: () => st.news, notables: () => st.notables, heat: g => st.heat[g], strength: g => st.strength[g],
     save, load, reset: () => { st = fresh(); }
   };

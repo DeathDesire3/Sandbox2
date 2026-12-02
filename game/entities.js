@@ -99,6 +99,7 @@ const Ent = (() => {
     if (v.invuln) return;
     v.hp -= amt;
     if (by === "player" && G) {
+      v.hitByPlayer = (v.hitByPlayer || 0) + amt;
       if (v.ai && v.ai.kind === "cop") G.crime("hitcop", v.x, v.y);
       if (v.ai && v.ai.kind === "traffic") v.ai.panic = 8;
     }
@@ -412,8 +413,8 @@ const Ent = (() => {
       if (!node) {
         const pp = W.nearestPoly(x, y, 500);
         if (!pp || W.miniAt(pp.x, pp.y, 40) || vehicles.some(o => Math.abs(o.x - pp.x) < 60 && Math.abs(o.y - pp.y) < 60)) continue;
-        const v = spawnVehicle("police", pp.x, pp.y, 0);
-        v.driver = "cop"; v.crew = G.wanted.level >= 3 ? 2 : 1 + (rand() < .5 ? 1 : 0); v.siren = true;
+        const fbi = G.wanted.level >= 5 && rand() < .45, v = spawnVehicle(fbi ? "fbi" : "police", pp.x, pp.y, 0, fbi ? { color: "#16181c" } : {});
+        v.driver = "cop"; v.crew = fbi ? 3 : G.wanted.level >= 3 ? 2 : 1 + (rand() < .5 ? 1 : 0); v.siren = true; v.fbi = fbi;
         startPoly(v, pp, "cop");
         v.ai.goal = { x: px, y: py }; v.ai.cruise = 360;
         return v;
@@ -423,9 +424,9 @@ const Ent = (() => {
       const d = ds.reduce((b, o) => hyp((i + DX[o]) * B - px, (j + DY[o]) * B - py) < hyp((i + DX[b]) * B - px, (j + DY[b]) * B - py) ? o : b, ds[0]);
       const cls = W.edge(i, j, d), p = lanePoint(i, j, d, cls, 0, 60);
       if (vehicles.some(o => Math.abs(o.x - p.x) < 60 && Math.abs(o.y - p.y) < 60)) continue;
-      const v = spawnVehicle("police", p.x, p.y, Math.atan2(DY[d], DX[d]));
+      const fbi = G.wanted.level >= 5 && rand() < .45, v = spawnVehicle(fbi ? "fbi" : "police", p.x, p.y, Math.atan2(DY[d], DX[d]), fbi ? { color: "#16181c" } : {});
       if (bodyBlocked(v, v.x, v.y, v.a)) { vehicles.splice(vehicles.indexOf(v), 1); continue; }
-      v.driver = "cop"; v.crew = G.wanted.level >= 3 ? 2 : 1 + (rand() < .5 ? 1 : 0); v.siren = true;
+      v.driver = "cop"; v.crew = fbi ? 3 : G.wanted.level >= 3 ? 2 : 1 + (rand() < .5 ? 1 : 0); v.siren = true; v.fbi = fbi;
       startTraffic(v, i, j, d, 0, "cop");
       v.ai.goal = { x: px, y: py };
       v.ai.cruise = 330;
@@ -448,7 +449,7 @@ const Ent = (() => {
       if (speedOf(v) < 40) {
         for (let k = 0; k < v.crew; k++) {
           const side = k ? 1 : -1, ox = v.x - Math.sin(v.a) * 16 * side, oy = v.y + Math.cos(v.a) * 16 * side;
-          if (!W.blocked(ox, oy, 5)) spawnPed(ox, oy, { cop: true, state: "cop", armed: lvl >= 2 ? (lvl >= 4 ? "smg" : "pistol") : null });
+          if (!W.blocked(ox, oy, 5)) spawnPed(ox, oy, v.fbi ? { cop: true, fbi: true, state: "cop", armed: "rifle", hp: 110, look: agentLook() } : { cop: true, state: "cop", armed: lvl >= 2 ? (lvl >= 4 ? "smg" : "pistol") : null });
         }
         v.crew = 0; v.ai = null; v.driver = null; v.parkedCop = true;
       }
@@ -742,7 +743,10 @@ const Ent = (() => {
       p.a = Math.atan2(f.y - p.y, f.x - p.x);
       if (d > 150) { moveTo(p, f.x, f.y, 92, dt); p.running = true; } else { p.moving = false; p.running = false; }
       p.fireT -= dt;
-      if (p.fireT <= 0 && d < 380) { p.fireT = .9 + rand() * .8; fire({ x: p.x, y: p.y, ped: p, cop: true }, p.armed, p.a + (rand() - .5) * (.2 + d / 1000)); }
+      if (p.fireT <= 0 && d < 380) { // agents are trained marksmen; patrol officers aren't
+        p.fireT = p.fbi ? .5 + rand() * .5 : .9 + rand() * .8;
+        fire({ x: p.x, y: p.y, ped: p, cop: true, fbi: p.fbi }, p.armed, p.a + (rand() - .5) * (p.fbi ? .06 + d / 2500 : .2 + d / 1000));
+      }
       return;
     }
     p.timer -= dt;
@@ -890,6 +894,30 @@ const Ent = (() => {
     policeResponse(target.x, target.y, .5);
   }
 
+  // ---------------------------------------------------------------- the FBI
+  const agentLook = () => ({ ...D.randomLook(rand), top: "suit-black", glasses: "shades", hat: "hat-none", extra: "extra-none" });
+  function spawnAgents(x, y, n, o = {}) { // agents on foot, sent at the gangsters around (x, y)
+    const made = [];
+    for (let k = 0; k < n * 3 && made.length < n; k++) {
+      const ox = x + (rand() - .5) * 120, oy = y + (rand() - .5) * 120;
+      if (W.blocked(ox, oy, 6) || W.water(ox, oy)) continue;
+      made.push(spawnPed(ox, oy, { cop: true, fbi: true, state: "copgang", armed: "rifle", weapon: "rifle", look: agentLook(), hp: 150, scene: { x, y }, scanT: 0, fireT: .8 + rand(), timer: 0, ...o }));
+    }
+    return made;
+  }
+  function spawnFedCar(x, y, a) { // a parked Bureau SUV, lights flashing
+    const v = spawnVehicle("fbi", x, y, a, { color: "#16181c" });
+    v.siren = true; v.fbi = true; v.persistent = true;
+    return v;
+  }
+  function spawnBagman(pts) { // a Giorno car carrying the casino's take, driving a fixed route
+    const a = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x), gg = typeof Gangs !== "undefined" ? Gangs.GANGS.giorno : {};
+    const v = spawnVehicle(gg.car || "phantom", pts[0].x, pts[0].y, a, { color: gg.carColor || "#1b1c1f" });
+    v.driver = "racer"; v.persistent = true; v.bagman = true;
+    v.ai = { kind: "racer", points: pts, k: 1, skill: .72, offset: 0, band: 1 };
+    return v;
+  }
+
   // ---------------------------------------------------------------- racers
   function racerAI(v, dt) {
     const ai = v.ai, pts = ai.points;
@@ -930,6 +958,12 @@ const Ent = (() => {
     }
     if (Math.abs(da) > .6) want = Math.min(want, 150);
     want *= ai.band || 1;
+    if (v.bagman) { // a courier on public roads: follows the car ahead rather than ramming it, and pushes past a blockage
+      const sp = speedOf(v), ob = obstacleAhead(v, 50 + sp * .8);
+      ai.wait = ob.who && sp < 12 ? (ai.wait || 0) + dt : Math.max(0, (ai.wait || 0) - dt * 2);
+      if (ob.who && ai.wait < 3.5) want = Math.min(want, Math.max(0, (ob.dist - 24) * 1.6));
+      else if (ai.wait > 6) ai.wait = 0;
+    }
     throttle(v, want);
     v.ctl.hand = 0;
     if (speedOf(v) < 10 && v.ctl.gas) ai.stuckT = (ai.stuckT || 0) + dt; else ai.stuckT = 0;
@@ -1059,7 +1093,7 @@ const Ent = (() => {
           p.a = Math.atan2(plTarget.y - p.y, plTarget.x - p.x);
           if (d > 140) moveTo(p, plTarget.x, plTarget.y, 85, dt), p.running = true; else p.moving = false;
           p.fireT -= dt;
-          if (p.fireT <= 0) { const wp = D.weapons[p.armed]; p.fireT = (wp.auto ? .7 : 1.1) + rand() * .9; fire({ x: p.x, y: p.y, ped: p, cop: true }, p.armed, p.a + (rand() - .5) * (.3 + d / 900)); }
+          if (p.fireT <= 0) { const wp = D.weapons[p.armed]; p.fireT = (wp.auto ? .7 : 1.1) + rand() * .9; fire({ x: p.x, y: p.y, ped: p, cop: true, fbi: p.fbi }, p.armed, p.a + (rand() - .5) * (.3 + d / 900)); }
         } else {
           moveTo(p, plTarget.x, plTarget.y, lvl === 1 ? 110 : 95, dt);
           p.running = true;
@@ -1145,7 +1179,7 @@ const Ent = (() => {
     const n = wp.pellets || 1;
     for (let k = 0; k < n; k++) {
       const a = ang + (rand() - .5) * 2 * (wp.spread || 0) * (shooter.player && shooter.moving ? 1.4 : 1);
-      ray(shooter, sx, sy, a, wp.range, wp.dmg * (shooter.cop ? .38 : 1));
+      ray(shooter, sx, sy, a, wp.range, wp.dmg * (shooter.cop ? (shooter.fbi ? .6 : .38) : 1));
     }
   }
   function ray(shooter, x, y, a, range, dmg) {
@@ -1443,7 +1477,7 @@ const Ent = (() => {
     get heli() { return heli; },
     bind: g => { G = g; },
     spawnVehicle, spawnPed, spawnTraffic, startTraffic, update, fire, explode, damageVehicle, damagePed, bail, scare,
-    spawnGangster, spawnNotable, spawnSquad, crewAt, borderRaid, policeResponse,
+    spawnGangster, spawnNotable, spawnSquad, crewAt, borderRaid, policeResponse, spawnAgents, spawnFedCar, spawnBagman, agentLook,
     clearAround, clearPolice, removeVehicle, reset, circles, bodyBlocked, speedOf, fwdSpeed, lightState, lights, angDiff, rand
   };
 })();

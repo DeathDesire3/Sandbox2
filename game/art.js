@@ -168,6 +168,7 @@ const Art = (() => {
   }
   function sign(c, b, text, x, y, maxW) {
     if (!text) return;
+    if (b.flip) { c.save(); c.translate(x, y - 1); c.rotate(Math.PI); sign(c, {}, text, 0, 1, maxW); c.restore(); return; } // keep it readable on a building that faces down the screen
     const size = Math.min(10, Math.max(5, (maxW - 8) / (text.length * .64)));
     const w = Math.min(maxW, text.length * size * .64 + 8);
     rect(c, x - w / 2, y - 7, w, 12, "#3a4f49");
@@ -186,7 +187,7 @@ const Art = (() => {
   function building(c, b, L, n) {
     if (b.rot != null) { // turned to its street: draw it in its own frame, front (bottom) facing the road
       c.save(); c.translate(b.cx, b.cy); c.rotate(b.rot);
-      building(c, { ...b, x: -b.lw / 2, y: -b.lh / 2, w: b.lw, h: b.lh, rot: null, seed: [Math.round(b.cx), Math.round(b.cy)] }, L, n);
+      building(c, { ...b, x: -b.lw / 2, y: -b.lh / 2, w: b.lw, h: b.lh, rot: null, seed: [Math.round(b.cx), Math.round(b.cy)], flip: Math.cos(b.rot) < 0 }, L, n);
       c.restore(); return;
     }
     const { x, y, w, h, style } = b, sx = b.seed ? b.seed[0] : Math.round(x), sy = b.seed ? b.seed[1] : Math.round(y), rnd = k => W.hash(sx, sy, k + n * 7);
@@ -511,6 +512,16 @@ const Art = (() => {
 
   // ---------------------------------------------------------------- ground
   function groundPatch(c, g, L) {
+    if (g.loc) { // a garage, bay or show floor turned to face its street: drawn square in its own frame, the label kept upright
+      const o = g.loc, up = Math.cos(o.th) < 0 ? Math.PI : 0;
+      c.save(); c.translate(o.cx, o.cy); c.rotate(o.th);
+      groundPatch(c, { kind: g.kind, x: -o.w / 2, y: -o.h / 2, w: o.w, h: o.h, noLabel: true }, L);
+      c.rotate(up);
+      const t = { garage: "GARAGE", bay: "SPRAY" }[g.kind];
+      if (t) label(c, t, 0, 4, 10, g.kind === "bay" ? "#f2c94c" : "#f0e2bc");
+      c.restore();
+      return;
+    }
     if (g.poly || g.ell) { // a landmark's ground: a turned rectangle or an ellipse
       const col = GK[g.kind] || "#999";
       if (g.poly) poly(c, g.poly, col);
@@ -537,12 +548,12 @@ const Art = (() => {
       case "garage":
         rect(c, x, y, w, 6, "#e0b13e"); for (let k = 0; k < w; k += 8) rect(c, x + k, y, 4, 6, "#2a2a2a");
         for (let k = 10; k < h; k += 4) rect(c, x + 2, y + k, w - 4, 1, "#6e7570");
-        label(c, "GARAGE", x + w / 2, y + h / 2 + 5, 9, "#f0e2bc");
+        if (!g.noLabel) label(c, "GARAGE", x + w / 2, y + h / 2 + 5, 9, "#f0e2bc");
         break;
       case "bay":
         for (let k = 0; k < w + h; k += 10) line(c, Math.max(x, x + k - h), Math.min(y + h, y + k), Math.min(x + w, x + k), Math.max(y, y + k - w), "#3f4a48", 3);
         rect(c, x, y, 3, h, "#e0b13e"); rect(c, x + w - 3, y, 3, h, "#e0b13e");
-        label(c, "SPRAY", x + w / 2, y + h - 10, 10, "#f2c94c");
+        if (!g.noLabel) label(c, "SPRAY", x + w / 2, y + h - 10, 10, "#f2c94c");
         break;
       case "showfloor": for (let k = 0; k < w; k += 20) for (let m = 0; m < h; m += 20) rect(c, x + k, y + m, 19, 19, (k + m) % 40 ? "#e3e0d6" : "#d2cec2"); break;
       case "range": for (let k = 0; k < 4; k++) { rect(c, x + 4, y + 6 + k * h / 4, w - 8, 1, "#e1d7b8"); ellipse(c, x + w - 10, y + 12 + k * h / 4, 5, 5, "#e8e2c8"); ellipse(c, x + w - 10, y + 12 + k * h / 4, 2, 2, "#c9493a"); } break;
@@ -1074,6 +1085,7 @@ const Art = (() => {
       if (style === "muscle") { rect(c, roofX + roofW + ws + 6, -2, 7, 4, dark); }
       if (style === "super" || style === "hyper") { rect(c, -hl + 1, -hh + 2, 3, H - 4, dark); rect(c, -hl + 1, -hh + 1, 2, H - 2, "#2a2c2b"); }
       if (!dead) { rect(c, hl - 3, -hh + 2, 2, 3, "#ffedac"); rect(c, hl - 3, hh - 5, 2, 3, "#ffedac"); }
+      if (v.fbi && !dead && v.siren) { const on = Math.sin(t * 18) > 0; rect(c, hl - 2, -3, 2, 2.5, on ? "#ff5040" : "#4a90ff"); rect(c, hl - 2, .5, 2, 2.5, on ? "#4a90ff" : "#ff5040"); rect(c, roofX + roofW - 2, -2, 2, 4, on ? "#ff5040aa" : "#4a90ffaa"); } // hidden grille and dash lights
       rect(c, -hl + 1, -hh + 2, 2, 3, v.braking ? "#ff5a45" : "#ad5147"); rect(c, -hl + 1, hh - 5, 2, 3, v.braking ? "#ff5a45" : "#ad5147");
     }
     if (!dead && hp < .55) { for (let k = 0; k < 5; k++) ellipse(c, -hl + 4 + W.hash(k, v.seed || 1, 3) * (L - 8), -hh + 3 + W.hash(k, v.seed || 1, 4) * (H - 6), 2.5, 1.5, "#2a2a2a55"); }
@@ -1127,17 +1139,17 @@ const Art = (() => {
     c.translate(p.x, p.y);
     if (p.dead) {
       c.rotate(p.a || 0);
-      ellipse(c, 0, 0, 9, 5, (p.cop ? "#2c3e5c" : item(look.top).color) || "#777");
+      ellipse(c, 0, 0, 9, 5, ((p.cop && !p.fbi) ? "#2c3e5c" : item(look.top).color) || "#777");
       ellipse(c, 8, 0, 3.4, 3.4, look.skin);
-      rect(c, -12, -4, 6, 3, p.cop ? "#1f2a3a" : item(look.pants).color || "#3f5675");
-      rect(c, -12, 1, 6, 3, p.cop ? "#1f2a3a" : item(look.pants).color || "#3f5675");
+      rect(c, -12, -4, 6, 3, (p.cop && !p.fbi) ? "#1f2a3a" : item(look.pants).color || "#3f5675");
+      rect(c, -12, 1, 6, 3, (p.cop && !p.fbi) ? "#1f2a3a" : item(look.pants).color || "#3f5675");
       c.restore();
       return;
     }
     ellipse(c, 2, 3, 6.5, 3.5, "#35453b55");
     c.rotate(p.a || 0);
-    const top = p.cop ? { color: "#2c3e5c", style: "tee" } : item(look.top);
-    const pants = p.cop ? { color: "#1f2a3a", style: "long" } : item(look.pants);
+    const top = (p.cop && !p.fbi) ? { color: "#2c3e5c", style: "tee" } : item(look.top);
+    const pants = (p.cop && !p.fbi) ? { color: "#1f2a3a", style: "long" } : item(look.pants);
     const shoes = item(look.shoes);
     const step = p.moving ? Math.sin(t * (p.running ? 18 : 13) + (p.phase || 0)) * (p.running ? 3.2 : 2.3) : 0;
     const legCol = pants.style === "shorts" ? look.skin : pants.color || "#3f5675";
@@ -1177,7 +1189,7 @@ const Art = (() => {
     if (ex.style === "watch") rect(c, 0, 6, 1.6, 1.6, ex.color);
     // head
     ellipse(c, .8, 0, 3.6, 3.5, look.skin);
-    const hat = p.cop ? { style: "cap", color: "#1f2a3a" } : item(look.hat);
+    const hat = (p.cop && !p.fbi) ? { style: "cap", color: "#1f2a3a" } : item(look.hat);
     if (!hat.style || hat.style === "bandana") ellipse(c, -.4, 0, 3.2, 3.1, look.hair || "#3a2c22");
     switch (hat.style) {
       case "cap": ellipse(c, 0, 0, 3.4, 3.4, hat.color); rect(c, 2.6, -2.2, 2.6, 4.4, shade(hat.color, .15)); break;

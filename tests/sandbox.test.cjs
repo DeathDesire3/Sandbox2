@@ -113,7 +113,7 @@ test("Marina City: districts, its own street grids, lights, a roundabout, turned
     const v = world.byId[l.id], lot = world.lot(Math.floor(v.x / B), Math.floor(v.y / B));
     for (const b of lot.buildings.filter(b => b.lm === l.id && b.solid)) for (const [x, y] of world.obbCorners(b)) assert.ok(!world.polyAt(x, y, 0, true), l.id + " clear of the road");
   }
-  const sands = world.byId.sands, sl = world.lot(Math.floor(sands.x / B), Math.floor(sands.y / B));
+  const sc = L(...marks.find(l => l.id === "sands").at), sl = world.lot(Math.floor(sc[0] / B), Math.floor(sc[1] / B));
   assert.ok(sl.buildings.some(b => b.lm === "sands"), "Bayfront Sands is built");
   const hx = marks.find(l => l.id === "helix"), mid = L((hx.from[0] + hx.to[0]) / 2, (hx.from[1] + hx.to[1]) / 2);
   assert.ok(!world.water(...mid) && !world.blocked(...mid, 5), "walk across the Helix Bridge");
@@ -562,4 +562,147 @@ test("Giorno collectors shake down shops in their turf, and the take shows in th
   const take = gangs.report().find(g => g.id === "giorno").take.protection;
   // either someone paid, or every owner so far refused and got hurt for it
   assert.ok(take > 0 || ent.peds.some(p => p.keeper));
+});
+
+test("Marina City services: hospital and police respawns, a mall, an armoury, a respray bay, a dealer and flats with garages", () => {
+  const { game, world, step, visit, enterStarter, storage } = start();
+  const B = world.B, here = id => world.byId[id];
+  for (const id of ["mgh", "cpd", "fbi", "orchardgate", "armoury", "kcustoms", "marinamotors", "m247", "kopitiam", "hajilane", "mbr", "tbflat"]) {
+    const v = here(id);
+    assert.ok(v && v.marina, id + " is a Marina place");
+    assert.ok(!world.blocked(v.x, v.y, 6), id + " marker is clear");
+    if (v.bay) assert.ok(!world.blocked(v.bay.x, v.bay.y, 12) && !world.water(v.bay.x, v.bay.y), id + " bay is clear");
+  }
+  // wasted in Marina City: wake up at Marina General
+  game.p.x = here("cpd").x + 600; game.p.y = here("cpd").y;
+  game.hurtPlayer(500);
+  step(60 * 4);
+  assert.ok(Math.hypot(game.p.x - here("mgh").x, game.p.y - here("mgh").y) < 40, "respawned at Marina General Hospital");
+  game.p.cash = 400000;
+  // Orchard Gate is a walk-in mall
+  visit("orchardgate");
+  assert.ok(game.S.inside && game.S.inside.venue.id === "orchardgate", "inside Orchard Gate");
+  assert.equal(here("orchardgate").tenants.length, 7);
+  game.leaveMall(true);
+  visit("armoury");
+  assert.equal(game.mode, "shop");
+  assert.ok(game.buyWeapon("smg"));
+  game.closeShop();
+  // Kallang Customs: drive into the bay, turned to face the street
+  enterStarter();
+  const kc = here("kcustoms");
+  game.p.car.x = kc.x; game.p.car.y = kc.y; game.p.car.vx = game.p.car.vy = 0; game.p.x = kc.x; game.p.y = kc.y;
+  game.action();
+  assert.equal(game.S.cut && game.S.cut.kind, "sprayIn");
+  assert.ok(Math.hypot(game.p.car.x - kc.bay.x, game.p.car.y - kc.bay.y) < 2 && Math.abs(game.p.car.a - kc.bay.a) < 1e-6, "car parked in the bay");
+  step(120);
+  assert.ok(game.sprayApply({ color: "#2f6f5e" }));
+  game.closeShop();
+  step(120);
+  // Marina Motors: the new car rolls out onto the show floor
+  visit("marinamotors");
+  assert.ok(game.buyCar("velo", "#c8302c"));
+  assert.ok(Math.hypot(game.p.car.x - here("marinamotors").bay.x, game.p.car.y - here("marinamotors").bay.y) < 2);
+  step(200);
+  // a flat in Tiong Bahru, with its own garage
+  visit("tbflat");
+  assert.ok(game.buyProperty("tbflat"));
+  game.save();
+  const again = start(storage).game;
+  assert.ok(again.S.props.includes("tbflat"));
+  assert.equal(again.S.spawn, "tbflat");
+});
+
+test("Operation High Roller: the field office, tailing a bagman, wiring the salon, and the raid on the Giorno Grand Casino", () => {
+  const { game, world, ent, gangs, step, visit, storage } = start();
+  const notes = []; game.events.addEventListener("big", e => notes.push(e.detail.title));
+  visit("fbi");
+  assert.equal(game.mode, "shop");
+  assert.equal(game.fbiStart("raid"), false, "no raid without evidence");
+  // tail the bagman from Chinatown to Bayfront Sands, staying back
+  assert.ok(game.fbiStart("tail"));
+  const tp = world.byId.temple;
+  game.p.x = tp.x + 700; game.p.y = tp.y; step(10);
+  const car = game.S.fbi.job.car;
+  assert.ok(car && car.bagman, "the bagman's car waits");
+  game.p.x = car.x + 400; game.p.y = car.y; step(10);
+  assert.equal(game.S.fbi.job.phase, "tail");
+  for (let t = 0; t < 400 && game.S.fbi.job; t++) {
+    game.p.hp = 100;
+    game.p.x = car.x - Math.cos(car.a) * 350; game.p.y = car.y - Math.sin(car.a) * 350;
+    step(30);
+  }
+  assert.equal(game.S.fbi.job, null);
+  assert.equal(game.S.fbi.tails, 1, "tailed him to the Sands");
+  assert.equal(game.S.fbi.ev, 34);
+  // getting too close blows it
+  game.fbiStart("tail");
+  game.p.x = tp.x + 700; game.p.y = tp.y; step(10);
+  const c2 = game.S.fbi.job.car;
+  for (let k = 0; k < 60 * 5 && game.S.fbi.job; k++) { game.p.x = c2.x + 60; game.p.y = c2.y + 60; game.tick(1 / 60); }
+  assert.equal(game.S.fbi.job, null);
+  assert.ok(notes.includes("JOB FAILED"));
+  assert.equal(game.S.fbi.tails, 1);
+  // the wire: on foot by the salon door for four seconds, unseen
+  const sd = world.byId.sands;
+  for (let tries = 0; tries < 6 && !game.S.fbi.wire; tries++) {
+    step(60 * 30);
+    assert.ok(game.fbiStart("wire"));
+    game.p.x = sd.x; game.p.y = sd.y + 40; step(10);
+    assert.ok(game.S.fbi.job.crew.length >= 2, "the Family's money men are about");
+    for (let k = 0; k < 60 * 6 && game.S.fbi.job; k++) { game.p.hp = 100; game.p.x = sd.wire.x; game.p.y = sd.wire.y; game.tick(1 / 60); }
+  }
+  assert.ok(game.S.fbi.wire, "salon wired");
+  // a full case opens the raid
+  game.S.fbi.ev = 100;
+  game.setWanted(0);
+  const casino = world.byId.casino, before = gangs.save().strength.giorno;
+  visit("fbi"); game.closeShop();
+  assert.ok(game.fbiStart("raid"));
+  game.p.x = casino.x; game.p.y = casino.y + 400; step(10);
+  const job = game.S.fbi.job;
+  assert.equal(job.phase, "fight");
+  assert.ok(job.crew.filter(q => q.fbi).length >= 4 && job.cars.length >= 1, "agents and Bureau SUVs on scene");
+  assert.ok(job.guards.length >= 6, "Family gunmen");
+  for (let t = 0; t < 120 && game.S.fbi.job; t++) {
+    game.p.hp = 100; game.p.armor = 100;
+    const g = job.guards.find(q => !q.dead && ent.peds.includes(q));
+    if (g && t % 2 === 0) ent.damagePed(g, 500, "player", 0);
+    step(30);
+  }
+  assert.equal(game.S.fbi.raided, true, "raid complete");
+  assert.ok(notes.includes("RAID COMPLETE"));
+  assert.equal(game.wanted.level, 0, "killing Family gunmen beside the agents isn't a crime");
+  assert.ok(gangs.raided(), "the Family is lying low");
+  assert.ok(gangs.save().strength.giorno < before - 30, "the Family is weaker");
+  assert.ok(gangs.report().find(g => g.id === "giorno").notables.filter(n => n.rank === "lieutenant" && !n.alive).length >= 1, "lieutenants taken in");
+  // the Grand Casino is shut, the Sands stays open
+  game.p.x = casino.x; game.p.y = casino.y; game.action();
+  assert.notEqual(game.mode, "shop", "Giorno casino closed by federal order");
+  visit("sands");
+  assert.equal(game.mode, "shop");
+  const strength = gangs.save().strength.giorno;
+  for (let k = 0; k < 200; k++) game.casino.slots(100);
+  assert.equal(gangs.save().strength.giorno, strength, "the Sands' edge doesn't feed the Family");
+  game.closeShop();
+  game.save();
+  const again = start(storage).game;
+  assert.equal(again.S.fbi.raided, true);
+  assert.equal(again.S.fbi.ev, 100);
+  assert.ok(again.S.fbi.wire);
+});
+
+test("at five stars the FBI joins the chase: black SUVs and agents in suits with rifles", () => {
+  const { game, ent, step } = start();
+  game.setWanted(5);
+  let suv = false, agent = false;
+  for (let s = 0; s < 40 && !(suv && agent); s++) {
+    game.p.hp = 100; game.p.armor = 100;
+    step(60);
+    suv = suv || ent.vehicles.some(v => v.model === "fbi" && v.driver === "cop");
+    agent = agent || ent.peds.some(p => p.fbi && p.cop && p.armed === "rifle" && p.look.top === "suit-black");
+    if (game.wanted.level < 5) game.setWanted(5);
+  }
+  assert.ok(suv, "Bureau SUVs respond");
+  assert.ok(agent, "agents deploy");
 });

@@ -39,7 +39,8 @@ const Game = (() => {
     garage: [], props: ["motel"], spawn: "motel", records: {}, jumps: [], packages: [], stats: { kills: 0, cops: 0, races: 0, jumps: 0, distance: 0 },
     taken: new Map(), drops: [], venue: null, suppressRace: null, way: null, air: null, taxi: null, delivery: null, robbed: {}, cheat: "", gid: 1,
     lastCar: null, viewW: 1200, viewH: 800, zoom: 1.3, saveT: 0, gps: null, gpsKey: "", gpsT: 0, fireHeld: false,
-    inside: null, fade: 0
+    inside: null, fade: 0,
+    fbi: { ev: 0, tails: 0, wire: false, raided: false, job: null, loose: [] }
   };
   const cam = { x: p.x, y: p.y, zoom: 1.35, shake: 0 };
   let race = null;
@@ -51,6 +52,7 @@ const Game = (() => {
   const viewR = () => hyp(S.viewW, S.viewH) / 2 / cam.zoom;
   const nearCops = (x, y, r) => E.vehicles.some(v => v.ai && v.ai.kind === "cop" && hyp(v.x - x, v.y - y) < r) || E.peds.some(q => q.cop && !q.dead && hyp(q.x - x, q.y - y) < r * .8);
   const garageSpot = v => {
+    if (v.bay) return { x: v.bay.x, y: v.bay.y, a: v.bay.a }; // a Marina venue's bay, squared to its street
     const L = W.lot(v.i, v.j), g = L.ground.find(q => q.kind === "garage" || q.kind === "showfloor" || q.kind === "bay");
     return g ? { x: g.x + g.w / 2, y: g.y + g.h / 2 } : { x: v.x, y: v.y - 30 };
   };
@@ -67,6 +69,7 @@ const Game = (() => {
         p: { x: worldPos().x, y: worldPos().y, hp: Math.max(1, Math.round(p.hp)), armor: Math.round(p.armor), cash: Math.floor(p.cash), look: p.look, wardrobe: p.wardrobe, weapons: Object.fromEntries(Object.entries(p.weapons).filter(([k]) => k !== "fist")), cur: p.cur },
         garage: S.garage, props: S.props, spawn: S.spawn, records: S.records, jumps: S.jumps, packages: S.packages, stats: S.stats, clock: S.clock, gid: S.gid,
         delivery: S.delivery,
+        fbi: { ev: S.fbi.ev, tails: S.fbi.tails, wire: S.fbi.wire, raided: S.fbi.raided },
         gangs: typeof Gangs !== "undefined" ? Gangs.save() : null,
         car: car && !car.dead && !car.loaner ? { ...carSpec(car), gid: car.gid || 0, x: car.x, y: car.y, a: car.a, hp: car.hp, riding: p.car === car } : null
       }));
@@ -95,6 +98,7 @@ const Game = (() => {
     if (typeof Gangs !== "undefined") Gangs.load(d.gangs);
     S.gid = Math.max(S.gid, Number(d.gid) || 1, ...S.garage.map(g => g.gid + 1));
     S.delivery = d.delivery && W.byId[d.delivery.dest] ? d.delivery : null;
+    if (d.fbi) Object.assign(S.fbi, { ev: clamp(+d.fbi.ev || 0, 0, 100), tails: +d.fbi.tails || 0, wire: !!d.fbi.wire, raided: !!d.fbi.raided });
     if (d.car && D.vehicles[d.car.model] && inWorld(d.car.x, d.car.y)) {
       const v = E.spawnVehicle(d.car.model, d.car.x, d.car.y, d.car.a || 0, { color: d.car.color, color2: d.car.color2, livery: d.car.livery, neon: d.car.neon, num: d.car.num, gid: d.car.gid || 0 });
       v.hp = clamp(+d.car.hp || v.maxHp, 1, v.maxHp);
@@ -126,6 +130,8 @@ const Game = (() => {
   // ---------------------------------------------------------------- crime & wanted
   function crime(kind, x, y) {
     if (S.noCops || p.dead) return;
+    const fj = S.fbi.job;
+    if (fj && fj.kind === "raid" && fj.phase === "fight" && kind !== "hitcop" && kind !== "killcop" && kind !== "copcar" && hyp(x - fj.at.x, y - fj.at.y) < 900) return; // the agents have your back
     const add = { shots: .35, assault: .6, hitped: 1.2, killped: 2.2, hitcop: 2.5, killcop: 5, copcar: 3, carjack: 1.2, destroy: 1.5, explosion: 1.6, rob: 5, killgang: 1.3, killmob: 4.2 }[kind] || 1;
     if (kind === "carjack" && !nearCops(x, y, 520)) return;
     if (kind === "assault" && !nearCops(x, y, 520) && !E.peds.some(q => !q.dead && hyp(q.x - x, q.y - y) < 220)) return;
@@ -480,8 +486,10 @@ const Game = (() => {
     if (v.service === "mall") { enterMall(v); return; }
     if (v.service === "casino") {
       if (p.car) { notice("Valet only — park up and walk in"); return; }
-      if (typeof Gangs !== "undefined" && Gangs.war("giorno") >= 1) { notice("Security: \"The Family doesn't want your money. Walk away.\""); return; }
-      if ((S.casinoBan || 0) > S.elapsed) { notice("Security won't let you back in today"); return; }
+      const fed = v.house === "fbi";
+      if (!fed && typeof Gangs !== "undefined" && Gangs.raided()) { notice("Closed by federal order. Agents are still carrying out boxes."); return; }
+      if (!fed && typeof Gangs !== "undefined" && Gangs.war("giorno") >= 1) { notice("Security: \"The Family doesn't want your money. Walk away.\""); return; }
+      if ((fed ? S.sandsBan || 0 : S.casinoBan || 0) > S.elapsed) { notice(fed ? "The floor manager says the tables are closed to you tonight" : "Security won't let you back in today"); return; }
     }
     if (v.service === "spray") {
       if (!p.car) { notice("Drive a car into the spray bay"); return; }
@@ -499,14 +507,21 @@ const Game = (() => {
   const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
   const MAX_BET = 1000;
   function canBet(bet) {
-    if ((S.casinoBan || 0) > S.elapsed) { notice("Security won't let you back in today"); return false; }
+    if (((S.venue && S.venue.house === "fbi" ? S.sandsBan : S.casinoBan) || 0) > S.elapsed) { notice("Security won't let you back in today"); return false; }
     if (!(bet > 0) || bet > MAX_BET) return false;
     if (p.cash < bet) { notice("Not enough cash"); emit("deny"); return false; }
     return true;
   }
-  function settle(bet, win, prepaid = false) { // pay out, and the Family watches winners
+  function settle(bet, win, prepaid = false) { // pay out, and the house watches winners
     p.cash += prepaid ? win : win - bet;
-    const net = win - bet;
+    const net = win - bet, fed = S.venue && S.venue.house === "fbi";
+    if (fed) { // Bayfront Sands: the Bureau's casino. It keeps the house edge; the Family's money is only washed here
+      if (net > 0) emit("cash", net); else if (net < 0) emit("spend", -net);
+      S.stats.casino = (S.stats.casino || 0) + net;
+      S.sandsNet = (S.sandsNet || 0) + net;
+      if (S.sandsNet > 30000) { S.sandsBan = S.elapsed + 12 * 60; S.sandsNet = 0; notice("The floor manager comps you a suite and suggests you call it a night."); emit("casinoBan"); }
+      return;
+    }
     if (net > 0) emit("cash", net); else if (net < 0) emit("spend", -net);
     S.stats.casino = (S.stats.casino || 0) + net;
     S.casinoNet = (S.casinoNet || 0) + net;
@@ -585,7 +600,7 @@ const Game = (() => {
   function mobStep(dt) {
     const lvl = Gangs.war("giorno"), b = body();
     S.dirtyT = Math.max(0, (S.dirtyT || 0) - dt);
-    if (lvl >= 2 && !wanted.level && !S.noCops && S.dirtyT <= 0 && !p.dead && Gangs.ownerAt(b.x, b.y) === "giorno") {
+    if (lvl >= 2 && !Gangs.raided() && !(S.fbi.job && S.fbi.job.kind === "raid") && !wanted.level && !S.noCops && S.dirtyT <= 0 && !p.dead && Gangs.ownerAt(b.x, b.y) === "giorno") {
       setWanted(1); emit("wanted", 1);
       notice("A cop on the Family's payroll called you in");
       S.dirtyT = 150;
@@ -656,7 +671,7 @@ const Game = (() => {
   function sprayIn(v) {
     const car = p.car, spot = garageSpot(v);
     car.vx = car.vy = 0;
-    car.x = spot.x; car.y = spot.y; car.a = -Math.PI / 2;
+    car.x = spot.x; car.y = spot.y; car.a = spot.a ?? -Math.PI / 2;
     cutscene("sprayIn", 1.5, { venue: v, x: spot.x, y: spot.y }, () => { S.venue = v; setMode("shop"); emit("shop", v); });
   }
   function cutscene(kind, dur, data = {}, onEnd = null) {
@@ -722,7 +737,7 @@ const Game = (() => {
     if (!spend(M.price)) return false;
     const spot = garageSpot(v);
     E.clearAround(spot.x, spot.y, 40);
-    const car = E.spawnVehicle(model, spot.x, spot.y, -Math.PI / 2, { color: color || W.pick(D.paints, E.rand()).color, gid: S.gid });
+    const car = E.spawnVehicle(model, spot.x, spot.y, spot.a ?? -Math.PI / 2, { color: color || W.pick(D.paints, E.rand()).color, gid: S.gid });
     S.garage.push({ gid: S.gid++, ...carSpec(car) });
     car.persistent = true;
     if (p.car) { const old = p.car; old.driver = null; if (!old.gid) old.persistent = false; }
@@ -756,7 +771,7 @@ const Game = (() => {
     if (existing) E.removeVehicle(existing);
     const spot = garageSpot(v);
     E.clearAround(spot.x, spot.y, 40);
-    const car = E.spawnVehicle(g.model, spot.x, spot.y, Math.PI / 2, { ...g, gid });
+    const car = E.spawnVehicle(g.model, spot.x, spot.y, spot.a != null ? spot.a + Math.PI : Math.PI / 2, { ...g, gid });
     car.persistent = true;
     if (p.car) { const old = p.car; old.driver = null; if (!old.gid) old.persistent = false; }
     if (S.lastCar && S.lastCar !== car && !S.lastCar.gid) S.lastCar.persistent = false;
@@ -772,7 +787,7 @@ const Game = (() => {
     const v = S.venue, car = p.car || S.lastCar;
     if (!car || car.dead || hyp(car.x - v.x, car.y - v.y) > 160) { notice("Park the car by the garage first"); return false; }
     if (car.loaner) return false;
-    if (car.model === "police" || car.model === "medic" || car.model === "bus") { notice("Too hot to keep — find another ride"); return false; }
+    if (car.model === "police" || car.model === "fbi" || car.model === "medic" || car.model === "bus") { notice("Too hot to keep — find another ride"); return false; }
     if (!car.gid) {
       if (S.garage.length >= 12) { notice("Garage full (12 cars)"); return false; }
       car.gid = S.gid++;
@@ -857,6 +872,164 @@ const Game = (() => {
     S.venue = null;
     setMode("play");
     save();
+  }
+
+  // ---------------------------------------------------------------- the FBI: Operation High Roller
+  // The Family washes its casino take through Bayfront Sands, not knowing the Bureau runs the place. The field office
+  // in Marina City pays informants to build the case: tail a bagman, wire the Family's salon, then join the raid.
+  const FBI_JOBS = {
+    tail: { name: "Tail the bagman", sub: "The Family's courier brings the casino take over the Strait and changes it in Chinatown. Follow him to his drop. Don't get close.", pay: 2500, ev: 34 },
+    wire: { name: "Wire the private salon", sub: "Plant a bug by the Family's salon at the Sands while its money men aren't looking.", pay: 3000, ev: 33 },
+    raid: { name: "The raid", sub: "Storm the Giorno Grand Casino with the task force.", pay: 25000 }
+  };
+  const fbiPlaces = () => ({ casino: W.byId.casino, sands: W.byId.sands, meet: W.byId.temple }); // the courier's money changer is in Chinatown
+  function fbiStart(kind) {
+    const F = S.fbi, J = FBI_JOBS[kind];
+    if (!J) return false;
+    if (F.job) { notice("Finish the job you're on first"); return false; }
+    if (kind === "wire" && F.wire) return false;
+    if (kind === "raid" && (F.ev < 100 || F.raided)) return false;
+    if (kind !== "tail" && F.raided) return false;
+    F.job = { kind, phase: "go", t: 0, crew: [], cars: [] };
+    S.venue = null;
+    setMode("play");
+    big(J.name.toUpperCase(), { tail: "Find his car in Chinatown", wire: "Get to Bayfront Sands", raid: "Meet the task force at the Giorno Grand Casino" }[kind], "fed");
+    save();
+    return true;
+  }
+  function fbiQuit() { if (S.fbi.job) { fbiEnd(false, "Job called off"); save(); } }
+  function fbiTarget() {
+    const j = S.fbi.job, P = fbiPlaces();
+    if (j.kind === "tail") return j.car ? { x: j.car.x, y: j.car.y, moving: j.phase === "tail", name: "Bagman" } : P.meet;
+    if (j.kind === "wire") return j.phase === "go" ? P.sands : { x: P.sands.wire.x, y: P.sands.wire.y, name: "Salon door" };
+    return P.casino;
+  }
+  function fbiEnd(ok, msg) {
+    const F = S.fbi, j = F.job;
+    if (!j) return;
+    F.job = null;
+    if (j.car && !j.car.dead) F.loose.push(j.car);
+    for (const v of j.cars) v.persistent = false;
+    for (const q of j.crew) if (!q.dead) { q.leave = true; if (q.gang) q.grudge = false; }
+    S.gps = null;
+    if (!ok) { big("JOB FAILED", msg, "fail"); emit("deny"); return; }
+    const J = FBI_JOBS[j.kind];
+    p.cash += J.pay; emit("cash", J.pay);
+    if (j.kind === "raid") {
+      F.raided = true;
+      const r = Gangs.fbiRaid();
+      big("RAID COMPLETE", (r.arrested.length ? r.arrested.join(" & ") + " arrested · " : "") + "+$" + J.pay.toLocaleString(), "fed");
+    } else {
+      if (j.kind === "tail") F.tails++; else F.wire = true;
+      const was = F.ev;
+      F.ev = Math.min(100, F.ev + (j.kind === "tail" && F.tails > 2 ? 10 : J.ev));
+      big(j.kind === "tail" ? "BAGMAN TAILED" : "WIRE PLANTED", "Evidence " + was + "% → " + F.ev + "% · +$" + J.pay.toLocaleString(), "fed");
+      if (F.ev >= 100) notice("The case is ready. The field office wants to see you about a raid.");
+    }
+    save();
+  }
+  function raidGuards(x0, y0, n, w, h) {
+    const j = S.fbi.job;
+    for (let k = 0, made = 0; k < n * 3 && made < n; k++) {
+      const x = x0 + (E.rand() - .5) * w, y = y0 - E.rand() * h;
+      if (W.blocked(x, y, 6) || W.water(x, y)) continue;
+      j.guards.push(E.spawnGangster("giorno", x, y, { armed: k % 3 ? "rifle" : "smg", hp: 90, grudge: k % 2 === 0, raid: true }));
+      made++;
+    }
+  }
+  function fbiStep(dt) {
+    const F = S.fbi;
+    for (let k = F.loose.length - 1; k >= 0; k--) { // the bagman's car after the job: gone once out of sight
+      const v = F.loose[k], ai = v.ai, done = v.dead || hyp(v.x - p.x, v.y - p.y) > viewR() + 500 || (ai && ai.k >= ai.points.length - 1);
+      if (!done) continue;
+      F.loose.splice(k, 1);
+      if (v.dead || hyp(v.x - p.x, v.y - p.y) > viewR() + 300) E.removeVehicle(v); else { v.driver = null; v.ai = null; v.persistent = false; v.ctl = { gas: 0, brake: 1, steer: 0, hand: 1 }; }
+    }
+    const j = F.job;
+    if (!j || S.inside) return;
+    j.t += dt;
+    if (p.dead) { fbiEnd(false, j.kind === "raid" ? "The task force pulls back" : "You're in no shape to work"); return; }
+    const b = body(), P = fbiPlaces();
+    if (j.kind === "tail") {
+      if (j.phase === "go") {
+        if (!j.car) { // his car waits outside the money changer
+          if (hyp(P.meet.x - b.x, P.meet.y - b.y) > 1300) return;
+          const st = W.roadSpot(P.meet.x, P.meet.y), en = W.roadSpot(P.sands.x, P.sands.y), a = st && W.nearestAny(st.x, st.y), z = en && W.nearestAny(en.x, en.y);
+          const path = a && z ? W.findPath(a, z, 200000) : null;
+          if (!path) { fbiEnd(false, "The bagman stayed home today"); return; }
+          E.clearAround(st.x, st.y, 60);
+          j.car = E.spawnBagman([{ x: st.x, y: st.y }, ...path.map(q => ({ x: q.x, y: q.y })), { x: en.x, y: en.y }]);
+          j.car.ai.done = true;
+          notice("That's his car. Wait for him to pull out, and keep your distance.");
+        }
+        if (hyp(j.car.x - b.x, j.car.y - b.y) > 520 || j.car.dead) return;
+        j.car.ai.done = false;
+        j.phase = "tail"; j.near = 0; j.far = 0;
+        notice("He's moving. Stay back, but don't lose him.");
+        return;
+      }
+      const v = j.car;
+      if (!v || v.dead || !E.vehicles.includes(v)) { fbiEnd(false, "The bagman's car is wrecked. The Family will know."); return; }
+      if (v.driver === "player") { fbiEnd(false, "You took the car. So much for undercover."); return; }
+      if ((v.hitByPlayer || 0) > 60) { Gangs.addHeat("giorno", 10); v.ai.skill = .95; fbiEnd(false, "He knows he's being followed"); return; }
+      const d = hyp(v.x - b.x, v.y - b.y);
+      j.near = d < 140 ? j.near + dt : Math.max(0, j.near - dt * .5);
+      j.far = d > 1800 ? j.far + dt : 0;
+      if (j.near > 2.5) { Gangs.addHeat("giorno", 8); v.ai.skill = .95; fbiEnd(false, "The bagman made you"); return; }
+      if (j.far > 12) { fbiEnd(false, "You lost him"); return; }
+      if (v.ai.k >= v.ai.points.length - 1 && hyp(v.x - P.sands.x, v.y - P.sands.y) < 700) { v.ai.done = true; fbiEnd(true); }
+      return;
+    }
+    if (j.kind === "wire") {
+      const w = P.sands.wire;
+      if (j.phase === "go") {
+        if (hyp(P.sands.x - b.x, P.sands.y - b.y) > 700 && hyp(w.x - b.x, w.y - b.y) > 700) return;
+        // the Family's money men: at the door, and by the salon
+        for (const [x, y] of [[P.sands.x - 30, P.sands.y - 10], [P.sands.x + 30, P.sands.y - 14], [w.x + 150, w.y + 30], [w.x - 140, w.y + 50]]) {
+          if (W.blocked(x, y, 6) || W.water(x, y)) continue;
+          const q = E.spawnGangster("giorno", x, y, { armed: "pistol", hp: 70 });
+          q.sands = true; j.crew.push(q);
+        }
+        j.phase = "plant"; j.prog = 0;
+        notice("The salon door is round the side. Plant the wire on foot, while nobody's looking.");
+        return;
+      }
+      const hot = j.crew.some(q => q.dead || q.hp < 70 || (q.foe && (q.foe === p || q.foe === p.car)));
+      if (hot || wanted.level >= 2) { Gangs.addHeat("giorno", 20); for (const q of j.crew) if (!q.dead) q.grudge = true; fbiEnd(false, "The Family's men are onto you"); return; }
+      const d = hyp(w.x - p.x, w.y - p.y);
+      if (p.car || d > 40) { j.prog = Math.max(0, j.prog - dt); return; }
+      for (const q of j.crew) { // seen planting it?
+        if (q.dead) continue;
+        const dq = hyp(p.x - q.x, p.y - q.y), look = Math.abs(E.angDiff(q.a, Math.atan2(p.y - q.y, p.x - q.x)));
+        if (dq < 240 && look < .9) { j.seen = (j.seen || 0) + dt; if (j.seen > .6) { Gangs.addHeat("giorno", 20); for (const o of j.crew) if (!o.dead) o.grudge = true; fbiEnd(false, "Spotted at the salon door"); return; } }
+      }
+      j.prog += dt;
+      if (j.prog >= 4) fbiEnd(true);
+      return;
+    }
+    // the raid
+    const c = P.casino;
+    if (j.phase === "go") {
+      if (hyp(c.x - b.x, c.y - b.y) > 650) return;
+      if (wanted.level) { if (!j.warned) { j.warned = true; notice("Lose the cops first — the Bureau can't be seen with you"); } return; }
+      j.at = { x: c.x, y: c.y };
+      for (let k = 0; k < 3; k++) {
+        const sp = W.roadSpot(c.x + (k - 1) * 160, c.y + 120);
+        if (sp && !E.bodyBlocked({ x: sp.x, y: sp.y, a: sp.a, M: D.vehicles.fbi }, sp.x, sp.y, sp.a)) j.cars.push(E.spawnFedCar(sp.x, sp.y, sp.a));
+      }
+      j.crew.push(...E.spawnAgents(c.x, c.y + 60, 6));
+      j.guards = [];
+      raidGuards(c.x, c.y - 40, 9, 260, 160);
+      j.wave = 18; // the Family's reinforcements arrive
+      j.phase = "fight";
+      big("FBI! NOBODY MOVE!", "Take down the Family's gunmen", "fed");
+      return;
+    }
+    if (j.wave > 0 && (j.wave -= dt) <= 0) { raidGuards(c.x + (E.rand() < .5 ? -1 : 1) * 380, c.y - 120, 4, 120, 120); notice("More of the Family's gunmen are coming out the back!"); }
+    const left = j.guards.filter(q => !q.dead && E.peds.includes(q)).length;
+    j.left = left;
+    if (hyp(c.x - b.x, c.y - b.y) > 1400) { fbiEnd(false, "You walked out on the raid"); return; }
+    if (!left) fbiEnd(true);
   }
 
   // ---------------------------------------------------------------- missions
@@ -1160,9 +1333,10 @@ const Game = (() => {
     else if (S.taxi && S.taxi.stage === "pickup" && S.taxi.fare) tgt = S.taxi.fare;
     else if (S.taxi && S.taxi.stage === "drop") tgt = S.taxi.dest;
     else if (S.delivery) tgt = W.byId[S.delivery.dest];
+    else if (S.fbi.job) tgt = fbiTarget();
     else tgt = S.way;
     if (!tgt) { S.gps = null; return null; }
-    const tkey = Math.round(tgt.x / 40) + "," + Math.round(tgt.y / 40);
+    const tkey = tgt.moving ? "m" + Math.round(tgt.x / 500) + "," + Math.round(tgt.y / 500) : Math.round(tgt.x / 40) + "," + Math.round(tgt.y / 40); // a moving target re-plans every 500 units
     let off = true;
     if (S.gps && S.gpsTarget === tkey) { // still near the planned route?
       let best = Infinity, k0 = 1;
@@ -1270,6 +1444,7 @@ const Game = (() => {
     E.update(dt, api);
     if (typeof Gangs !== "undefined") { Gangs.step(dt, api); mobStep(dt); }
     if (!p.dead) { wantedStep(dt); pickupsStep(dt); missionStep(dt); stuntStep(dt); triggers(); }
+    fbiStep(dt);
     raceStep(dt);
     cameraStep(rawDt);
     S.saveT += rawDt;
@@ -1288,6 +1463,7 @@ const Game = (() => {
     owned, enterMall, leaveMall, insideHint, worldPos, snap,
     pay: (n, why) => { p.cash += n; emit("cash", n); if (why) notice(why + " · +$" + n.toLocaleString()); },
     respawnNow: () => { if (p.dead) respawn(); },
+    FBI_JOBS, fbiStart, fbiQuit,
     casino: { slots, roulette, bjDeal, bjHit, bjStand, bjDouble, handVal, MAX_BET, get bj() { return S.bj; } }
   };
   E.bind(api);

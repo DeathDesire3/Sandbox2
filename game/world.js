@@ -189,6 +189,23 @@ const World = (() => {
     for (const d of MDIST) { const e = edgeDist(d.poly, x, y); if (e < bd) { bd = e; best = d; } }
     return best;
   }
+  // a place that `face`s a main road sits beside it (nearest `near`), squared up, with its front to the street
+  function faceRoad(l) {
+    const road = MC.roads.filter(r => r.name === l.face).map(r => r.line.filter(q => typeof q !== "string"));
+    let best = null;
+    for (const line of road) for (let k = 1; k < line.length; k++) {
+      const [x1, y1] = line[k - 1], [x2, y2] = line[k], dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy || 1, t = clamp(((l.near[0] - x1) * dx + (l.near[1] - y1) * dy) / l2, 0, 1);
+      const px = x1 + dx * t, py = y1 + dy * t, d = Math.hypot(l.near[0] - px, l.near[1] - py);
+      if (!best || d < best.d) best = { d, px, py, ux: dx / Math.sqrt(l2), uy: dy / Math.sqrt(l2) };
+    }
+    if (!best) return;
+    let nx = -best.uy, ny = best.ux;
+    if ((l.near[0] - best.px) * nx + (l.near[1] - best.py) * ny < 0) { nx = -nx; ny = -ny; }
+    const off = (HW[2] + SIDEWALK) / B + .22 + l.size[1] / 2;
+    l.at = [best.px + nx * off, best.py + ny * off];
+    l.rot = Math.atan2(nx, -ny) * 180 / Math.PI;
+  }
+  if (MC) for (const l of MC.landmarks || []) if (l.face) faceRoad(l);
   const LMK = (MC && MC.landmarks || []).filter(l => l.kind !== "walkway").map(l => { const [x, y] = mcW(l.at), th = (l.rot || 0) * Math.PI / 180; return { ...l, cx: x, cy: y, w: l.size[0], h: l.size[1], th, cs: Math.cos(th), sn: Math.sin(th) }; });
   const landmarkAt = (x, y, m = 0) => LMK.find(l => { const dx = x - l.cx, dy = y - l.cy; return Math.abs(dx * l.cs + dy * l.sn) < l.w / 2 + m && Math.abs(-dx * l.sn + dy * l.cs) < l.h / 2 + m; }) || null; // blocks
   const inMarina = (x, y) => !!MC && x > MBOX.x0 && x < MBOX.x1 && y > MBOX.y0 && y < MBOX.y1 && inPoly(MSHAPE, x, y);
@@ -266,6 +283,7 @@ const World = (() => {
   }
 
   // ---------------------------------------------------------------- venues
+  const venueBayD = l => l.bay || l.floor ? Math.min(110, l.size[1] * B * .4) : 0; // a venue's spray bay, garage or forecourt, between it and the street
   const V = (id, name, kind, service, icon, color, i, j, extra = {}) => ({ id, name, kind, service, icon, color, i, j, span: 1, ...extra });
   // shops inside the malls (each opens its own menu from the mall directory)
   const T = (id, name, service, kind, extra = {}) => ({ id, name, service, kind, ...extra });
@@ -338,7 +356,13 @@ const World = (() => {
   for (const l of (MD.marina && MD.marina.landmarks) || []) {
     const o = MD.marina.origin, c = l.at || [(l.from[0] + l.to[0]) / 2, (l.from[1] + l.to[1]) / 2], x = (c[0] + o[0]) * B, y = (c[1] + o[1]) * B;
     const door = l.service ? (() => { const th = (l.rot || 0) * Math.PI / 180, d = l.size[1] * B / 2 + 26; return [x - Math.sin(th) * d, y + Math.cos(th) * d]; })() : [x, y];
-    places.push(V(l.id, l.name, l.desc || "Landmark", l.service || "landmark", l.icon || "pin", l.service === "food" ? "#ffc27a" : l.service === "mosque" ? "#bfe3c9" : "#e9c7f0", Math.floor(x / B), Math.floor(y / B), { noLot: true, mx: door[0], my: door[1], menu: l.menu, dome: l.dome, marina: true }));
+    const COL = { food: "#ffc27a", mosque: "#bfe3c9", hospital: "#aadaaf", police: "#9fc3e8", fbi: "#a9b8d8", guns: "#f5a9aa", clothes: "#f5a9aa", spray: "#9edacc", dealer: "#9edacc", mart: "#ffd67c", property: "#ffd67c", mall: "#d3b8f0", casino: "#d9b45f" };
+    const extra = { noLot: true, mx: door[0], my: door[1], menu: l.menu, dome: l.dome, marina: true, tier: l.tier, price: l.price, house: l.house };
+    if (venueBayD(l)) { const th = (l.rot || 0) * Math.PI / 180, bv = l.size[1] * B / 2 - venueBayD(l) / 2 - 2; extra.bay = { x: x - Math.sin(th) * bv, y: y + Math.cos(th) * bv, a: th - Math.PI / 2, w: Math.min(l.size[0] * B * .6, 160), h: venueBayD(l) - 10 }; }
+    if (l.wire) { const th = (l.rot || 0) * Math.PI / 180, u = l.wire[0] * l.size[0] * B, w = l.wire[1] * l.size[1] * B; extra.wire = { x: x + u * Math.cos(th) - w * Math.sin(th), y: y + u * Math.sin(th) + w * Math.cos(th) }; }
+    for (const k of Object.keys(extra)) if (extra[k] === undefined) delete extra[k];
+    if (l.tenants) extra.tenants = l.tenants.map(t => t.startsWith("court:") ? court(t.slice(6)) : SHOPS[t]).filter(Boolean);
+    places.push(V(l.id, l.name, l.desc || "Landmark", l.service || "landmark", l.icon || "pin", COL[l.service] || "#e9c7f0", Math.floor(x / B), Math.floor(y / B), extra));
   }
   const byId = Object.fromEntries(places.map(p => [p.id, p]));
   const venueBlock = new Map();
@@ -1693,6 +1717,15 @@ const World = (() => {
         for (const [u, v, f] of [[-.3, -.3, 70], [.3, -.3, 64], [-.3, .3, 60], [.3, .3, 74]]) bl(u * Wd, v * Hd, 210, 210, "tower", { floors: f, spire: true, shadow: 80 });
         ring(10, Wd * .19, Hd * .19, "palm");
         break;
+      case "venue": { // a shop, station or office: one building, front to the street, maybe a bay or forecourt in front
+        gr("plaza", 0, 0, Wd, Hd);
+        const fl = l.floors || { hospital: 6, precinct: 4, office: 12, mall: 6, shop: 2, garagebldg: 2, showroom: 2, store: 1, diner: 1, tower: 30, hdb: 10 }[l.style] || 3;
+        const bayD = venueBayD(l);
+        bl(0, -bayD / 2, Wd * .9, Hd * .86 - bayD, l.style, { floors: fl, sign: l.sign || "", helipad: !!l.helipad, awning: l.style === "shop" || l.style === "store" || l.style === "diner" ? "#c94f3c" : undefined, roof: l.style === "hdb" ? "#d9d4c4" : undefined });
+        if (bayD) { const bv = Hd / 2 - bayD / 2 - 2, bw = Math.min(Wd * .6, 160), [bx, by] = at(0, bv); gr(l.bay ? "bay" : l.floor, 0, bv, bw, bayD - 10, { loc: { cx: bx, cy: by, w: bw, h: bayD - 10, th: l.th } }); }
+        for (const sd of [-1, 1]) pr(sd * Wd * .46, Hd * .42, "palm");
+        break;
+      }
       case "botanic": // lawns, Swan Lake, a bandstand and a glasshouse, and a great many trees
         gr("lawn", 0, 0, Wd, Hd, { stripes: false });
         ell("pond", -Wd * .2, Hd * .18, Wd * .14, Hd * .12);
