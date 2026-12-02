@@ -39,6 +39,7 @@
   ev("crash", d => { if (distTo(d.v) < 500) Sfx.crash(d.power); });
   ev("horn", v => { if (distTo(v) < 500) Sfx.horn(); });
   ev("ping", () => Sfx.ping());
+  ev("beep", () => { Sfx.beep(); buzz(30); });
   ev("punch", () => Sfx.punch());
   ev("thud", () => Sfx.thud());
   ev("pickup", () => Sfx.pickup());
@@ -133,6 +134,23 @@
   ev("shop", v => shopMenu(v));
   ev("purchase", () => { if (G.mode === "shop" && G.S.venue) shopMenu(G.S.venue, true); });
 
+  function gangMenu() { // the police Gang Unit's file on each gang
+    if (typeof Gangs === "undefined") return;
+    const R = Gangs.report(), news = Gangs.news();
+    const bar = (v, col) => '<span class="gbar"><span class="fill" style="width:' + Math.max(2, Math.min(100, v)) + "%;background:" + col + '"></span></span>';
+    const html = '<p class="small">Sundown County Police · Gang Unit. Bounties are paid when a listed gangster is taken out. Turf, strength and heat update live.</p>' +
+      R.map(g => '<section class="gang" style="--gc:' + g.color + '"><header><b>' + esc(g.name) + '</b><em class="war w' + g.war + '">' + esc(g.warName) + (g.war ? "" : " to you") + "</em></header>" +
+        "<p>" + esc(g.blurb) + "</p>" + (g.mafia ? '<p class="sealed">FILE ACCESS RESTRICTED by order of the Deputy Commissioner. Most incidents involving this family are never logged.</p>' : "") +
+        '<div class="gstats"><span>Turf<b>' + g.turf + ' blocks</b></span><span>Strength<b>' + g.strength + "%</b>" + bar(g.strength, g.color) + '</span><span>Heat on you<b>' + g.heat + "</b>" + bar(g.heat, "#e05a4a") + "</span>" +
+        "<span>Crimes logged<b>" + g.stats.crimes + "</b></span><span>Murders<b>" + g.stats.murders + "</b></span><span>Carjackings<b>" + g.stats.jacks + "</b></span><span>Robberies<b>" + g.stats.robberies + "</b></span>" +
+        "<span>Members down<b>" + g.stats.down + "</b><small>you " + g.stats.byPlayer + " · police " + g.stats.byPolice + " · rivals " + g.stats.byRivals + "</small></span><span>Arrests<b>" + g.stats.arrests + "</b></span><span>Turf won / lost<b>" + g.stats.turfWon + " / " + g.stats.turfLost + "</b></span></div>" +
+        '<ul class="notables">' + g.notables.map(n => "<li" + (n.alive ? "" : ' class="dead"') + "><b>" + esc(n.name) + "</b><small>" + esc(n.title || (n.rank === "leader" ? "Leader" : "Lieutenant")) + " · " + esc(n.where) + "</small><em>" + (!n.alive ? "Deceased" : n.protected ? "Protected · no charges filed" : "At large · bounty $" + n.bounty.toLocaleString()) + "</em></li>").join("") + "</ul></section>").join("") +
+      "<h3>Recent incidents</h3>" + (news.length ? '<ul class="feed">' + news.slice(0, 14).map(n => "<li><time>" + esc(n.t) + "</time>" + esc(n.text) + "</li>").join("") + "</ul>" : '<p class="small">Nothing reported yet.</p>') +
+      '<div class="actions"><button class="btn primary" id="turfMap">Show turf map</button><button class="btn" id="gangBack">Back</button></div>';
+    const sheet = frame("Gang file", "POLICE GANG UNIT · INTELLIGENCE", html, true);
+    sheet.querySelector("#turfMap").onclick = () => { mapState = mapState || { cx: G.worldPos().x, cy: G.worldPos().y, units: 22, sel: null, filter: "all" }; mapState.filter = "gangs"; view("map"); };
+    sheet.querySelector("#gangBack").onclick = () => G.mode === "map" ? mapMenu() : pauseMenu();
+  }
   function bugMenu() { // the debug log, to copy and paste to the developer
     if (typeof Log === "undefined") return;
     Log.event("REPORT", "opened bug report @ " + G.snap());
@@ -162,12 +180,13 @@
       (body.classList.contains("touch") ? '<button class="btn" id="hapBtn">Vibration: ' + (haptics ? "On" : "Off") + "</button>" : "") +
       (canFull && !standalone ? '<button class="btn" id="fullBtn2">' + (isFull() ? "Exit fullscreen" : "Fullscreen") + "</button>" : "") +
       (installPrompt ? '<button class="btn" id="installBtn">Install app</button>' : "") +
-      '<button class="btn" id="bugBtn">Bug report</button><button class="btn danger" id="reset">New game</button></div><h3>Cheat code</h3><form id="cheatForm" class="cheatrow"><input id="cheatIn" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Type a cheat…" maxlength="14"><button class="btn" type="submit">Enter</button></form><p class="small">Codes are listed in the Field guide.</p>');
+      '<button class="btn" id="gangBtn">Gang file</button><button class="btn" id="bugBtn">Bug report</button><button class="btn danger" id="reset">New game</button></div><h3>Cheat code</h3><form id="cheatForm" class="cheatrow"><input id="cheatIn" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Type a cheat…" maxlength="14"><button class="btn" type="submit">Enter</button></form><p class="small">Codes are listed in the Field guide.</p>');
     sheet.querySelector("#resume").onclick = () => view("play");
     sheet.querySelector("#openmap").onclick = () => view("map");
     sheet.querySelector("#handbook").onclick = () => view("guide");
     sheet.querySelector("#zoomBtn").onclick = () => { cycleZoom(); pauseMenu(); };
     sheet.querySelector("#bugBtn").onclick = () => bugMenu();
+    sheet.querySelector("#gangBtn").onclick = () => gangMenu();
     if (sheet.querySelector("#hapBtn")) sheet.querySelector("#hapBtn").onclick = () => { haptics = !haptics; store.set("sundown-haptics", haptics ? "1" : "0"); buzz(40); pauseMenu(); };
     if (sheet.querySelector("#fullBtn2")) sheet.querySelector("#fullBtn2").onclick = () => { isFull() ? exitFull() : goFull(); setTimeout(pauseMenu, 300); };
     if (sheet.querySelector("#installBtn")) sheet.querySelector("#installBtn").onclick = async () => { try { installPrompt.prompt(); await installPrompt.userChoice; } catch { /* dismissed */ } installPrompt = null; pauseMenu(); };
@@ -193,7 +212,10 @@
     const keys = [["Walk / drive (push the way you want to go)", "WASD · arrows"], ["Sprint", "Shift"], ["Handbrake / drift", "Space"], ["Enter, exit, carjack", "F"], ["Use shop · start race", "E"], ["Aim & fire", "Mouse · J"], ["Switch weapon", "Q · wheel · 1–7"], ["Throw grenade", "G"], ["Horn / siren", "H"], ["Taxi duty (in a cab)", "T"], ["Camera zoom", "C"], ["Map", "M"], ["Pause", "Esc · P"]];
     const touch = [["Walk / drive (push the way you want to go)", "Left stick"], ["Gas · brake · drift", "Pedals (in car)"], ["Fire (auto-aims)", "FIRE"], ["Get in or out", "CAR"], ["Shops & races", "USE"], ["Switch weapon", "WPN or weapon icon"]];
     frame("Field guide", "COUNTY HANDBOOK", '<p>No story, no rules — do what you want. Grab a car, follow the radar to a shop, or stop in a checkered circle to race. Cash comes from races, stunt jumps, taxi fares, freight runs, hidden packages and… less legal work.</p><div class="grid2"><div><h3>Keyboard & mouse</h3>' + keys.map(r => '<div class="guide-row"><span>' + r[0] + "</span><span>" + r[1] + "</span></div>").join("") + '</div><div><h3>Touch</h3>' + touch.map(r => '<div class="guide-row"><span>' + r[0] + "</span><span>" + r[1] + "</span></div>").join("") +
-      '<h3>Wanted level</h3><p>Shooting, hitting people, stealing cop cars and robbing stores add stars. Break line of sight to make them flash and drop, or drive into any spray shop for a fresh coat of paint.</p></div></div><h3>Cheats · type them while playing</h3>' + D.cheats.map(c => '<div class="guide-row"><span>' + c.desc + "</span><span>" + c.code + "</span></div>").join(""), true);
+      '<h3>Wanted level</h3><p>Shooting, hitting people, stealing cop cars and robbing stores add stars. Break line of sight to make them flash and drop, or drive into any spray shop for a fresh coat of paint.</p></div></div>' +
+      '<h3>Gangs</h3><p>Four gangs run turf: <b style="color:#2fb39d">JH Gang</b> (Old West End), <b style="color:#e0484f">Bloody Skullz</b> (East Foundry), <b style="color:#a86cf0">Young Bloods</b> (Palm District) and the <b style="color:#d9b45f">Giorno Family</b> (Downtown and North Terrace). Gangsters wear their colours, mug people, jack cars and fight rival crews over turf. Kill their members and they come for you: hostile in their turf, then hit squads, then a blood feud. Bigger names mean bigger trouble. The police Gang Unit pays bounties on gang bosses. Pause → Gang file has the intel; the map\'s Gangs tab shows turf and hideouts.</p>' +
+      '<p>The Giorno Family is different. The police are on their payroll, so their crimes go unreported and killing their soldiers brings the cops down on you. The Godfather never stays in one place. Cross them and you won\'t see a war coming: just a stranger walking up in the crowd, or a beeping under your car seat.</p>' +
+      '<h3>Cheats · type them while playing</h3>' + D.cheats.map(c => '<div class="guide-row"><span>' + c.desc + "</span><span>" + c.code + "</span></div>").join(""), true);
   }
   function resultMenu() {
     const r = result;
@@ -360,18 +382,20 @@
   }
 
   // ---------------------------------------------------------------- map
-  const FILTERS = { all: "All", shops: "Shops", races: "Races", homes: "Homes", services: "Services", sights: "Sights" };
-  const cat = v => v.via || v.points ? "races" : ({ clothes: "shops", guns: "shops", spray: "shops", dealer: "shops", food: "shops", mart: "shops", property: "homes", safehouse: "homes", hospital: "services", police: "services", dispatch: "services", landmark: "sights", mall: "shops", mosque: "sights" })[v.service];
+  const FILTERS = { all: "All", shops: "Shops", races: "Races", homes: "Homes", services: "Services", sights: "Sights", gangs: "Gangs" };
+  const cat = v => v.gang ? "gangs" : v.via || v.points ? "races" : ({ clothes: "shops", guns: "shops", spray: "shops", dealer: "shops", food: "shops", mart: "shops", property: "homes", safehouse: "homes", hospital: "services", police: "services", dispatch: "services", landmark: "sights", mall: "shops", mosque: "sights" })[v.service];
   function mapMenu() {
     const pb = G.worldPos();
     mapState = mapState || { cx: pb.x, cy: pb.y, units: 22, sel: null, filter: "all" };
-    const sheet = frame("County map", "SUNDOWN COUNTY ATLAS", '<div class="atlas"><div class="mapwrap"><canvas id="atlas" aria-label="County map. Tap a place or point to select it."></canvas><div class="zoom"><button data-z="in" aria-label="Zoom in">+</button><button data-z="out" aria-label="Zoom out">−</button><button data-z="all">County</button><button data-z="me">Me</button></div></div><div><div class="tabs">' + Object.entries(FILTERS).map(([k, n]) => '<button data-f="' + k + '"' + (mapState.filter === k ? ' class="on"' : "") + ">" + n + "</button>").join("") + '</div><div class="destlist"></div></div></div><div class="atlas-foot" id="mapdetail"></div><div class="actions"><button class="btn primary" id="mark">Set GPS route</button><button class="btn" id="go">Fast travel</button><button class="btn" id="clear">Clear route</button></div>', true);
+    const sheet = frame("County map", "SUNDOWN COUNTY ATLAS", '<div class="atlas"><div class="mapwrap"><canvas id="atlas" aria-label="County map. Tap a place or point to select it."></canvas><div class="zoom"><button data-z="in" aria-label="Zoom in">+</button><button data-z="out" aria-label="Zoom out">−</button><button data-z="all">County</button><button data-z="me">Me</button><button data-z="turf"' + (Scene.overlay.turf ? ' class="on"' : "") + ' aria-label="Show gang turf">Turfs</button></div></div><div><div class="tabs">' + Object.entries(FILTERS).map(([k, n]) => '<button data-f="' + k + '"' + (mapState.filter === k ? ' class="on"' : "") + ">" + n + "</button>").join("") + '</div><div class="destlist"></div></div></div><div class="atlas-foot" id="mapdetail"></div><div class="actions"><button class="btn primary" id="mark">Set GPS route</button><button class="btn" id="go">Fast travel</button><button class="btn" id="clear">Clear route</button><button class="btn" id="gangFile">Gang file</button></div>', true);
+    sheet.querySelector("#gangFile").onclick = () => gangMenu();
     const ca = sheet.querySelector("#atlas");
-    const all = [...W.places, ...W.races.map(r => ({ ...r, icon: "flag", color: "#ffcf7a", service: "race", race: true, kind: r.kind + " · $" + r.prize.toLocaleString() }))];
+    const all = [...W.places, ...W.races.map(r => ({ ...r, icon: "flag", color: "#ffcf7a", service: "race", race: true, kind: r.kind + " · $" + r.prize.toLocaleString() })), ...(typeof Gangs !== "undefined" ? Gangs.hideouts() : [])];
+    Scene.overlay.turf = mapState.filter === "gangs" || !!mapState.turf;
     const fillList = () => {
       const box = sheet.querySelector(".destlist");
       box.innerHTML = "";
-      const shown = all.filter(v => mapState.filter === "all" || cat(v) === mapState.filter).sort((a, b) => distTo(a) - distTo(b));
+      const shown = all.filter(v => mapState.filter === "all" ? !v.gang : cat(v) === mapState.filter).sort((a, b) => distTo(a) - distTo(b));
       for (const v of shown) {
         const b = document.createElement("button");
         b.className = "dest" + (mapState.sel && mapState.sel.id === v.id ? " sel" : "");
@@ -389,17 +413,24 @@
       const det = sheet.querySelector("#mapdetail");
       det.textContent = v ? v.name + " · " + W.district(v.x, v.y) + " · " + (distTo(v) / 8000).toFixed(1) + " km" + (v.prize ? " · $" + v.prize.toLocaleString() + " purse" : "") + (v.price && !G.S.props.includes(v.id) ? " · for sale $" + v.price.toLocaleString() : "") : "Tap a place on the map or in the list.";
       sheet.querySelector("#mark").disabled = !v;
-      sheet.querySelector("#go").disabled = !(v && v.id);
+      sheet.querySelector("#go").disabled = !(v && v.id) || !!(v && v.noTravel);
     };
     const zoom = (m, f = 1) => {
       const s = mapState;
+      if (m === "turf") { s.turf = !Scene.overlay.turf; Scene.overlay.turf = s.turf || s.filter === "gangs"; const tb = sheet.querySelector('[data-z="turf"]'); if (tb) tb.classList.toggle("on", Scene.overlay.turf); paint(); return; }
       if (m === "all") { s.cx = W.width / 2; s.cy = W.height / 2; s.units = Math.max(W.width / ca.clientWidth, W.height / ca.clientHeight) * 1.02; }
       else if (m === "me") { const b = G.worldPos(); s.cx = b.x; s.cy = b.y; s.units = 10; }
       else s.units = W.clamp(s.units * (m === "in" ? .6 : 1.65) * f, 2.5, 220);
       paint();
     };
     sheet.querySelectorAll("[data-z]").forEach(b => b.onclick = () => zoom(b.dataset.z));
-    sheet.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { mapState.filter = b.dataset.f; sheet.querySelectorAll("[data-f]").forEach(x => x.classList.toggle("on", x === b)); fillList(); });
+    sheet.querySelectorAll("[data-f]").forEach(b => b.onclick = () => {
+      mapState.filter = b.dataset.f; sheet.querySelectorAll("[data-f]").forEach(x => x.classList.toggle("on", x === b));
+      Scene.overlay.turf = mapState.filter === "gangs" || !!mapState.turf;
+      const tb = sheet.querySelector('[data-z="turf"]'); if (tb) tb.classList.toggle("on", Scene.overlay.turf);
+      if (mapState.filter === "gangs") zoom("all"); else paint();
+      fillList();
+    });
     const pts = new Map();
     let drag = null, pinch = null;
     ca.onpointerdown = e => { ca.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, cx: mapState.cx, cy: mapState.cy, moved: false }; else { const [a, b] = [...pts.values()]; pinch = { d: hyp(a.x - b.x, a.y - b.y), units: mapState.units }; drag = null; } };
@@ -582,16 +613,22 @@
     const st = $("#stars");
     if (st.innerHTML !== starHTML) st.innerHTML = starHTML;
     st.classList.toggle("evade", lvl > 0 && !G.wanted.seen);
+    if (typeof Gangs !== "undefined") {
+      const gw = Gangs.IDS.filter(g => Gangs.war(g) > 0).map(g => '<span style="--gc:' + Gangs.GANGS[g].color + '">' + Gangs.GANGS[g].short + " " + "●".repeat(Gangs.war(g)) + "○".repeat(3 - Gangs.war(g)) + "</span>").join("");
+      const gEl = $("#gangWar");
+      if (gEl && gEl.innerHTML !== gw) gEl.innerHTML = gw;
+    }
     const m = Math.floor(G.clock);
     txt("clock", String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"));
     drawWeapon(false);
     body.classList.toggle("driving", !!p.car);
-    const b = G.worldPos(), d = G.S.inside ? G.S.inside.venue.name : W.district(b.x, b.y);
+    const b = G.worldPos(), turf = !G.S.inside && typeof Gangs !== "undefined" ? Gangs.ownerAt(b.x, b.y) : null;
+    const d = G.S.inside ? G.S.inside.venue.name : W.district(b.x, b.y) + (turf ? "|" + turf : "");
     if (d !== lastDistrict) {
       lastDistrict = d;
       const a = $("#areaName");
-      a.querySelector("small").textContent = G.S.inside ? "Shopping mall" : W.area(b.x, b.y);
-      a.querySelector("span").textContent = d;
+      a.querySelector("small").textContent = G.S.inside ? "Shopping mall" : W.area(b.x, b.y) + (turf ? " · " + Gangs.GANGS[turf].name + " turf" : "");
+      a.querySelector("span").textContent = d.split("|")[0];
       a.classList.add("on");
       clearTimeout(areaT); areaT = setTimeout(() => a.classList.remove("on"), 3400);
     }

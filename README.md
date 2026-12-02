@@ -62,6 +62,12 @@ Then open **http://localhost:8000**. From a phone on the same Wi-Fi, use your co
   - Three shopping malls (Boon Lay Point, Galleria Downtown, Marina Square) you can walk into and around: four floors joined by escalators, with shoppers, shopfronts and a fountain atrium. Walk up to a cashier to buy (fashion, designer boutique, bubble tea, kopitiam, pharmacy, outdoor gear). The basement food court has hawker stalls and a supermarket.
   - Food heals you. Every food place has its own menu, and the hawker centres and food courts serve local dishes like chicken rice, nasi lemak, laksa and satay.
   - Hospitals, and marts and food stands you can rob.
+- **Gangs.** Four gangs hold turf: JH Gang, Bloody Skullz, Young Bloods, and the Giorno Family (the mafia).
+  - They mug, carjack, shoot bystanders and fight over territory.
+  - Kill their members and they declare war and hunt you down.
+  - Named bosses carry police bounties.
+  - The Giorno Family has the cops on its payroll, a Godfather nobody can find, disguised hitmen and car bombs.
+  - Pause → **Gang file** for the police intel; the map's **Gangs** tab and **Turfs** button show the territory.
 - **Landmarks.** Five mosques around the city, plus the stadium, botanical gardens, drive-in, Sundown Tower and the pier.
 - **Races.** Eleven race circles. Stop in one to trigger a letterbox flyover cutscene and a 3-2-1 countdown, then race three AI rivals for cash. Routes run through the city, across the bridges, along Ocean Drive, around the Beltway, through the forest and desert, down the airfield drag strip, and on a cross-county Grand Tour.
 - **Side jobs.** Taxi fares, freight runs from County Dispatch, 50 hidden packages, 8 unique stunt jumps, and weapon and health pickups.
@@ -82,6 +88,7 @@ node --test tests/sandbox.test.cjs
 | game/data.js | Vehicles, weapons, clothes, paints, liveries, neon, dealers, food menus, cheats |
 | index.html | Page, HUD and touch controls. The version number (`#ver` and the start screen) lives here: bump it with each release |
 | game/log.js | Debug log: recent events and every error, kept on the device. Pause → **Bug report** to copy or share it |
+| game/gangs.js | Gangs: turf, heat and war, notables and bounties, the police Gang Unit file, off-screen wars and hits |
 | game/interior.js | Walkable mall interiors: floors, shops, escalators, food court, shoppers |
 | game/entities.js | Vehicle physics, traffic/police/racer AI, pedestrians, bullets, explosions |
 | game/sim.js | Player, wanted level, shops, garage, races, jobs, stunts, pickups, saves |

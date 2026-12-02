@@ -121,6 +121,24 @@ Everything below runs headless in `game/sim.js` and `game/entities.js` and is te
 - **BUSTED:** a cop holds you while you're slow or on foot. Fine of $250 per star, respawn at Central Precinct.
 - **WASTED:** HP reaches 0. $100 hospital fee, respawn at the nearest hospital.
 
+### Gangs (`game/gangs.js` for strategy, `entities.js` for behaviour)
+- **Four gangs:** JH Gang (teal, Old West End and west Midtown), Bloody Skullz (red, East Foundry and east Southbank), Young Bloods (purple, Palm District and west Southbank), and the Giorno Family (gold, Downtown and North Terrace). East Midtown is neutral.
+- **Turf:** the city is split into 8×8-block cells, each with an owner and a hold (0–100). Off-screen clashes along borders every 35–75 s chip at the hold; at 0 the cell flips. On-screen raids: when you're near a border, a rival crew of 3–4 marches on the block. Kills there move the hold (defender killed −9, raider killed +4 for the defender).
+- **Gangsters** wear gang colours (tier "gang" clothes, never sold or worn by civilians), stand in crews of 2–3 at corners, and carry pistols, SMGs and shotguns (Giorno: rifles). About 14% of traffic in a turf is gang cars in gang colours. Every 20–55 s a crew member commits a crime: a mugging, a carjacking (pulls the driver out and drives off) or shooting a bystander. Police send a two-officer patrol (state `copgang`) that shoots it out with them and arrests badly hurt gangsters. Rival gangsters fight on sight, and the shooter's gang is credited (`by: "gang:<id>"`).
+- **War on you:** heat 0–100 per gang. A kill adds 13 (lieutenant 38, leader 70; Giorno 16/45/100); hitting a member adds a little; rivals' heat drops 3 per kill. Heat cools 0.12/s (0.05/s inside their turf), and dying cuts it by 40%. War levels at 15/45/80: **1 Hostile** (members attack you in their turf), **2 At war** (a hit squad car hunts you anywhere, with drive-bys, then piles out), **3 Blood feud** (two squads, SMGs and shotguns). The HUD shows tags like "JH ●●○" under the stars.
+- **Notables:** each gang has a leader at its HQ (3 bodyguards) and two lieutenants (2 guards each), all named, with name tags in the world and bigger dots on the radar. Taking one out cuts gang strength, raises heat hard, and pays the police **Gang Unit bounty** ($5,000 leader, $2,000 lieutenant). A successor steps up after a game day (a 24-minute countdown that's saved with the game).
+- **Police Gang Unit file** (Pause → Gang file, or the map): turf size, strength, heat on you, crimes logged (murders, carjackings, robberies), members down (by you, police or rivals), arrests, turf won and lost, notables with status and bounty, and a feed of recent incidents. Off-screen crimes and arrests keep the feed going.
+- **Giorno Family (the mafia):**
+  - The police are on their payroll: no patrols respond to their crimes, and 70% of their crimes are never logged.
+  - Their bosses are protected (no bounties), and killing a soldier is a 4.2-heat crime, roughly 2★.
+  - At war level 2+, being in their turf gets a dirty cop to call you in (1★, every 150 s).
+  - Soldiers don't do street crime or raid turf; the Family rarely pushes, and its turf holds 1.6× harder.
+  - The Godfather (Don Salvatore Giorno, 4 bodyguards) moves between three spots every 6–12 minutes, never while you're nearby. The map shows only "whereabouts unknown".
+  - He orders hits on rival notables off-screen every 4–8 minutes ("found dead, police have no leads").
+  - War on you is never announced openly: there's word on the street, then disguised hitmen (random civilian clothes, no ring or radar dot until they draw at about 70 units), 1–2 at a time.
+  - At level 2+, the car you left parked for 40+ s may be rigged with a car bomb (35% when you get in): 3.6 s of speeding-up beeps, then it blows.
+  - Squads come only at a blood feud.
+
 ### Time and lighting
 The game clock runs 1 real second = 1 game minute. Night falls from 19:30 to 06:00. Street lamps, venue signs, headlights, tail lights, neon underglow and the police searchlight light up the darkness overlay.
 

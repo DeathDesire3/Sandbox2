@@ -9,10 +9,10 @@ function start(storage = new Map()) {
     EventTarget, CustomEvent, console,
     localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) }
   });
-  for (const name of ["world", "data", "interior", "entities", "sim"]) {
+  for (const name of ["world", "data", "gangs", "interior", "entities", "sim"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../game", name + ".js"), "utf8"), context, { filename: name + ".js" });
   }
-  const game = vm.runInContext("Game", context), world = vm.runInContext("World", context), ent = vm.runInContext("Ent", context), data = vm.runInContext("Data", context);
+  const game = vm.runInContext("Game", context), world = vm.runInContext("World", context), ent = vm.runInContext("Ent", context), data = vm.runInContext("Data", context), gangs = vm.runInContext("Gangs", context);
   function step(frames, ...keys) {
     game.input.clear();
     keys.forEach(k => game.input.add(k));
@@ -21,7 +21,7 @@ function start(storage = new Map()) {
   }
   const enterStarter = () => { const c = game.S.lastCar; game.p.x = c.x + 22; game.p.y = c.y; game.enterExit(); };
   const visit = id => { const v = world.byId[id]; if (game.p.car) game.enterExit(); game.p.x = v.x; game.p.y = v.y; game.action(); return v; };
-  return { game, world, ent, data, step, storage, enterStarter, visit };
+  return { game, world, ent, data, gangs, step, storage, enterStarter, visit };
 }
 
 test("the county is big: 256×192 blocks with an organic ~12,000-block city, forest, desert, beach and water", () => {
@@ -315,4 +315,92 @@ test("a fatal crash in a car leads to WASTED and a respawn (used to freeze the g
     step(10);
     assert.equal(game.p.hp, 100);
   }
+});
+
+test("four gangs hold turf; killing members starts a war, and notables carry police bounties", () => {
+  const { game, world, ent, gangs, step, storage } = start();
+  const B = world.B;
+  assert.deepEqual([...gangs.IDS], ["jh", "skullz", "yb", "giorno"]);
+  assert.equal(gangs.ownerAt(84 * B, 104 * B), "jh", "Old West End is JH Gang turf");
+  assert.equal(gangs.ownerAt(170 * B, 80 * B), "skullz", "East Foundry is Bloody Skullz turf");
+  assert.equal(gangs.ownerAt(110 * B, 125 * B), "yb", "Palm District is Young Bloods turf");
+  assert.equal(gangs.ownerAt(128 * B, 95 * B), "giorno", "Downtown belongs to the Giorno Family");
+  // gangsters show up in their turf
+  const spot = world.roadSpot(84 * B, 104 * B);
+  game.p.x = spot.x + 30; game.p.y = spot.y;
+  step(60 * 15);
+  assert.ok(ent.peds.some(p => p.gang === "jh" && !p.dead), "JH crews on the street");
+  // killing members raises the gang's heat until they declare war
+  for (let k = 0; k < 4; k++) { const g = ent.spawnGangster("jh", game.p.x + 200, game.p.y); ent.damagePed(g, 999, "player", 0); }
+  assert.ok(gangs.war("jh") >= 2, "JH Gang at war with you");
+  assert.equal(gangs.war("skullz"), 0, "other gangs don't care");
+  assert.equal(gangs.report().find(r => r.id === "jh").stats.byPlayer, 4);
+  // a lieutenant spawns at his hideout; taking him out pays the bounty and he's replaced a day later
+  game.S.noCops = true;
+  const n = gangs.notables().find(q => q.id === "skullz-lt0");
+  game.p.x = n.i * B + 200; game.p.y = n.j * B + 200;
+  step(60 * 2);
+  const lt = ent.peds.find(p => p.notable && p.notable.id === "skullz-lt0");
+  assert.ok(lt, "lieutenant at his hideout");
+  const cash = game.p.cash;
+  ent.damagePed(lt, 999, "player", 0);
+  step(2);
+  assert.ok(game.p.cash >= cash + 2000, "bounty paid");
+  assert.equal(gangs.notables().find(q => q.id === "skullz-lt0").alive, false);
+  assert.ok(gangs.war("skullz") >= 1, "his gang wants revenge");
+  gangs.step(24 * 60 + 1, game);
+  assert.equal(gangs.notables().find(q => q.id === "skullz-lt0").alive, true, "a successor steps up");
+  // gang state survives a save
+  game.save();
+  const saved = JSON.parse(storage.get("sundown-county.v2")).gangs;
+  assert.ok(saved && saved.turf.length > 100 && saved.notables.length >= 9 && saved.stats.jh.byPlayer === 4);
+});
+
+test("rival gangsters fight each other, and the police log who took them down", () => {
+  const { game, world, ent, gangs, step } = start();
+  game.S.noCops = true;
+  const spot = world.roadSpot(128 * world.B, 95 * world.B);
+  game.p.x = spot.x + 45; game.p.y = spot.y + 260;
+  const a = ent.spawnGangster("jh", spot.x, spot.y, { armed: "smg", hp: 60 });
+  const b = ent.spawnGangster("yb", spot.x + 90, spot.y, { armed: "smg", hp: 60 });
+  for (let k = 0; k < 60 * 20 && !a.dead && !b.dead; k++) step(1);
+  assert.ok(a.dead || b.dead, "one of them went down");
+  const loser = a.dead ? "jh" : "yb";
+  assert.equal(gangs.report().find(r => r.id === loser).stats.byRivals, 1);
+  assert.equal(gangs.war("jh") + gangs.war("yb"), 0, "nothing to do with you");
+});
+
+test("the Giorno Family: police on the payroll, a hidden Godfather, hitmen and car bombs", () => {
+  const { game, ent, gangs, step } = start();
+  assert.ok(gangs.isMafia("giorno"));
+  // no bounties, the Godfather's whereabouts unknown
+  const file = gangs.report().find(r => r.id === "giorno");
+  assert.ok(file.mafia && file.notables.every(n => n.bounty === 0 && n.protected));
+  assert.equal(file.notables.find(n => n.rank === "leader").where, "Whereabouts unknown");
+  assert.ok(gangs.hideouts().find(h => h.gang === "giorno" && h.rank === "leader").noTravel);
+  // killing a made man brings the police down harder than killing a street gangster
+  const s1 = ent.spawnGangster("giorno", game.p.x + 120, game.p.y);
+  ent.damagePed(s1, 999, "player", 0);
+  assert.ok(game.wanted.level >= 2, "dirty cops respond");
+  game.setWanted(0);
+  // at war, the Godfather sends a disguised hitman
+  game.S.noCops = true;
+  gangs.addHeat("giorno", 50);
+  assert.ok(gangs.war("giorno") >= 2);
+  const spot = { x: game.p.x, y: game.p.y };
+  for (let k = 0; k < 60 * 40 && !ent.peds.some(p => p.disguised); k++) { game.p.x = spot.x; game.p.y = spot.y; game.p.hp = 100; step(1); }
+  const hit = ent.peds.find(p => p.disguised);
+  assert.ok(hit, "a hitman was sent");
+  assert.equal(hit.gang, "giorno");
+  assert.notEqual(hit.look.top.startsWith("suit"), true, "dressed like anyone else");
+  // and a car you left parked can be rigged
+  const car = game.S.lastCar;
+  let tries = 0;
+  while (!game.S.bomb && tries++ < 60) { if (game.p.car) game.enterExit(); car.leftT = 60; game.p.x = car.x + 22; game.p.y = car.y; game.enterExit(); }
+  assert.ok(game.S.bomb, "car bomb armed");
+  game.enterExit();
+  game.p.x += 300;
+  step(60 * 5);
+  assert.ok(car.dead || car.burn > 0, "the car went up");
+  assert.equal(game.p.dead, false, "you got out in time");
 });

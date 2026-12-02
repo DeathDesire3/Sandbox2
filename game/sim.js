@@ -67,6 +67,7 @@ const Game = (() => {
         p: { x: worldPos().x, y: worldPos().y, hp: Math.max(1, Math.round(p.hp)), armor: Math.round(p.armor), cash: Math.floor(p.cash), look: p.look, wardrobe: p.wardrobe, weapons: Object.fromEntries(Object.entries(p.weapons).filter(([k]) => k !== "fist")), cur: p.cur },
         garage: S.garage, props: S.props, spawn: S.spawn, records: S.records, jumps: S.jumps, packages: S.packages, stats: S.stats, clock: S.clock, gid: S.gid,
         delivery: S.delivery,
+        gangs: typeof Gangs !== "undefined" ? Gangs.save() : null,
         car: car && !car.dead && !car.loaner ? { ...carSpec(car), gid: car.gid || 0, x: car.x, y: car.y, a: car.a, hp: car.hp, riding: p.car === car } : null
       }));
     } catch { /* storage may be unavailable */ }
@@ -91,6 +92,7 @@ const Game = (() => {
     S.packages = Array.isArray(d.packages) ? d.packages : [];
     S.stats = { ...S.stats, ...(d.stats || {}) };
     S.clock = Number(d.clock) || S.clock;
+    if (typeof Gangs !== "undefined") Gangs.load(d.gangs);
     S.gid = Math.max(S.gid, Number(d.gid) || 1, ...S.garage.map(g => g.gid + 1));
     S.delivery = d.delivery && W.byId[d.delivery.dest] ? d.delivery : null;
     if (d.car && D.vehicles[d.car.model] && inWorld(d.car.x, d.car.y)) {
@@ -124,10 +126,10 @@ const Game = (() => {
   // ---------------------------------------------------------------- crime & wanted
   function crime(kind, x, y) {
     if (S.noCops || p.dead) return;
-    const add = { shots: .35, assault: .6, hitped: 1.2, killped: 2.2, hitcop: 2.5, killcop: 5, copcar: 3, carjack: 1.2, destroy: 1.5, explosion: 1.6, rob: 5 }[kind] || 1;
+    const add = { shots: .35, assault: .6, hitped: 1.2, killped: 2.2, hitcop: 2.5, killcop: 5, copcar: 3, carjack: 1.2, destroy: 1.5, explosion: 1.6, rob: 5, killgang: 1.3, killmob: 4.2 }[kind] || 1;
     if (kind === "carjack" && !nearCops(x, y, 520)) return;
     if (kind === "assault" && !nearCops(x, y, 520) && !E.peds.some(q => !q.dead && hyp(q.x - x, q.y - y) < 220)) return;
-    if (kind === "killped") S.stats.kills++;
+    if (kind === "killped" || kind === "killgang" || kind === "killmob") S.stats.kills++;
     if (kind === "killcop") S.stats.cops++;
     wanted.heat = Math.min(40, wanted.heat + add);
     let lvl = 0;
@@ -195,6 +197,7 @@ const Game = (() => {
     S.timeScale = .35;
     if (race) endRace(false, true);
     if (S.taxi) S.taxi = null;
+    if (typeof Gangs !== "undefined") Gangs.playerDied();
     if (p.car) { const v = p.car; p.car = null; v.driver = null; }
     if (typeof Log !== "undefined") Log.event("DEATH", kind + " (" + (S.lastHurt || "?") + ") @ " + snap());
     big(kind === "wasted" ? "WASTED" : "BUSTED", kind === "wasted" ? "Hospital fee $100" : "Fine $" + 250 * Math.max(1, wanted.level), kind);
@@ -248,6 +251,13 @@ const Game = (() => {
     if (v.parkedId) E.takenParked.add(v.parkedId);
     if (S.lastCar && S.lastCar !== v && !S.lastCar.gid) S.lastCar.persistent = false;
     v.persistent = true;
+    // the Family plants bombs in cars you leave lying around
+    if (v === S.lastCar && (v.leftT || 0) > 40 && !S.bomb && typeof Gangs !== "undefined" && Gangs.war("giorno") >= 2 && E.rand() < .35) {
+      S.bomb = { v, t: 3.6, beep: 0 };
+      notice("You hear a faint beeping under the seat… GET OUT!");
+      if (typeof Log !== "undefined") Log.event("BOMB", "car bomb armed @ " + snap());
+    }
+    v.leftT = 0;
     S.lastCar = v;
     p.car = v;
     p.x = v.x; p.y = v.y;
@@ -478,6 +488,23 @@ const Game = (() => {
     S.venue = v;
     setMode("shop");
     emit("shop", v);
+  }
+  // ---------------------------------------------------------------- the Giorno Family's reach: dirty cops and car bombs
+  function mobStep(dt) {
+    const lvl = Gangs.war("giorno"), b = body();
+    S.dirtyT = Math.max(0, (S.dirtyT || 0) - dt);
+    if (lvl >= 2 && !wanted.level && !S.noCops && S.dirtyT <= 0 && !p.dead && Gangs.ownerAt(b.x, b.y) === "giorno") {
+      setWanted(1); emit("wanted", 1);
+      notice("A cop on the Family's payroll called you in");
+      S.dirtyT = 150;
+    }
+    if (S.lastCar && p.car !== S.lastCar) S.lastCar.leftT = (S.lastCar.leftT || 0) + dt;
+    const bm = S.bomb;
+    if (bm) {
+      bm.t -= dt; bm.beep -= dt;
+      if (bm.beep <= 0) { bm.beep = Math.max(.1, bm.t / 7); emit("beep"); }
+      if (bm.t <= 0) { S.bomb = null; if (!bm.v.dead) E.explode(bm.v.x, bm.v.y, null, 1.6); }
+    }
   }
   // ---------------------------------------------------------------- walking around inside a mall
   function enterMall(v) {
@@ -1148,6 +1175,7 @@ const Game = (() => {
     } else if (!S.cut) playerStep(dt);
     else if (p.car) { p.car.ctl = { gas: 0, brake: 1, steer: 0, hand: 1 }; p.x = p.car.x; p.y = p.car.y; }
     E.update(dt, api);
+    if (typeof Gangs !== "undefined") { Gangs.step(dt, api); mobStep(dt); }
     if (!p.dead) { wantedStep(dt); pickupsStep(dt); missionStep(dt); stuntStep(dt); triggers(); }
     raceStep(dt);
     cameraStep(rawDt);
@@ -1165,6 +1193,7 @@ const Game = (() => {
     buyClothes, buyWeapon, buyArmor, sprayQuote, sprayApply, buyCar, buyProperty, saveAt, retrieveCar, storeCar, sellCar, heal, eat, rob, canRob, startDelivery, cancelDelivery, rangeReward, closeShop, FREIGHT,
     waypoint, travel, gps, cancelRace, setWanted, nearVenue, nearRace, nearestVehicle, garageSpot, startRace,
     owned, enterMall, leaveMall, insideHint, worldPos, snap,
+    pay: (n, why) => { p.cash += n; emit("cash", n); if (why) notice(why + " · +$" + n.toLocaleString()); },
     respawnNow: () => { if (p.dead) respawn(); }
   };
   E.bind(api);

@@ -82,6 +82,16 @@ const Data = (() => {
     { id: "scarf", slot: "extra", name: "Crimson scarf", price: 45, style: "scarf", color: "#c9493a", tier: "budget" },
     { id: "chain", slot: "extra", name: "Gold chain", price: 900, style: "chain", color: "#e8c35a", tier: "lux" },
     { id: "watch", slot: "extra", name: "Diamond watch", price: 2500, style: "watch", color: "#dfe8ee", tier: "lux" },
+    // gang colours (worn by gangsters, never sold)
+    { id: "jh-track", slot: "top", name: "JH track jacket", price: 0, style: "track", color: "#1f8a7a", color2: "#e8f2ee", tier: "gang" },
+    { id: "jh-tee", slot: "top", name: "JH tee", price: 0, style: "tee", color: "#2fb39d", tier: "gang" },
+    { id: "jh-cap", slot: "hat", name: "JH cap", price: 0, style: "cap", color: "#1f8a7a", tier: "gang" },
+    { id: "skz-tank", slot: "top", name: "Skullz vest", price: 0, style: "tank", color: "#1d1d1f", tier: "gang" },
+    { id: "skz-jacket", slot: "top", name: "Skullz leather", price: 0, style: "jacket", color: "#5a1a1e", tier: "gang" },
+    { id: "skz-bandana", slot: "hat", name: "Red bandana", price: 0, style: "bandana", color: "#c8323a", tier: "gang" },
+    { id: "yb-hoodie", slot: "top", name: "YB hoodie", price: 0, style: "hoodie", color: "#6f45c2", tier: "gang" },
+    { id: "yb-tee", slot: "top", name: "YB tee", price: 0, style: "tee", color: "#9a63e6", tier: "gang" },
+    { id: "yb-beanie", slot: "hat", name: "YB beanie", price: 0, style: "beanie", color: "#4b2d8a", tier: "gang" },
     // mall fashion (sold only at Threadline in the malls)
     { id: "snapback", slot: "hat", name: "Snapback", price: 65, style: "cap", color: "#1e1f24", tier: "mall" },
     { id: "cap-mint", slot: "hat", name: "Mint dad cap", price: 55, style: "cap", color: "#8fd0b8", tier: "mall" },
@@ -106,7 +116,7 @@ const Data = (() => {
   const pedSkins = ["#f1c9a5", "#e0ac84", "#c69672", "#a8744f", "#8a5a3c", "#6b4430", "#4a2f22"];
   const pedHair = ["#2a1e16", "#4a3324", "#8a5a30", "#d6b06a", "#1a1a1a", "#9a9a9a", "#6b2f1f"];
   function randomLook(r) {
-    const by = s => clothes.filter(c => c.slot === s && (c.slot !== "hat" && c.slot !== "glasses" && c.slot !== "extra" ? true : true));
+    const by = s => clothes.filter(c => c.slot === s && c.tier !== "gang"); // civilians never wear gang colours
     const pickS = (s, chanceNone = 0) => { const list = by(s); return r() < chanceNone ? list[0].id : list[1 + Math.floor(r() * (list.length - 1))].id; };
     return { skin: pedSkins[Math.floor(r() * pedSkins.length)], hair: pedHair[Math.floor(r() * pedHair.length)], hat: pickS("hat", .7), glasses: pickS("glasses", .75), top: pickS("top"), pants: pickS("pants"), shoes: pickS("shoes"), extra: pickS("extra", .85) };
   }

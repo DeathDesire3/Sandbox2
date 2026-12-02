@@ -35,6 +35,8 @@ const Scene = (() => {
       case "star": ctx.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 2.2 : 5.5; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.fill(); break;
       case "plane": R(-5, -1, 10, 2); R(-1, -5, 2, 10); R(-5, -3, 1.5, 6); break;
       case "fuel": R(-4, -4, 6, 9); R(2, -2, 2, 1); R(3, -2, 1, 5); break;
+      case "unknown": ctx.font = "bold 11px monospace"; ctx.textAlign = "center"; ctx.fillText("?", 0, 4); ctx.textAlign = "left"; break;
+      case "skull": ctx.beginPath(); ctx.arc(0, -1, 4.6, 0, 7); ctx.fill(); R(-2.6, 2, 5.2, 3.4); ctx.fillStyle = "#24312a"; ctx.beginPath(); ctx.arc(-1.8, -1.2, 1.3, 0, 7); ctx.arc(1.8, -1.2, 1.3, 0, 7); ctx.fill(); R(-.5, 1, 1, 1.4); R(-1.5, 4, .8, 1.4); R(.7, 4, .8, 1.4); break;
       case "mosque": ctx.beginPath(); ctx.arc(-1, 0, 3.8, Math.PI, 0); ctx.fill(); R(-5, 0, 8, 5); R(4, -5, 1.6, 10); R(3.6, -5.5, 2.4, 1.2); ctx.fillStyle = "#394a3f"; R(-2, 2, 2, 3); break;
       case "mall": R(-5, -4, 10, 2); R(-4.5, -2, 9, 7); ctx.fillStyle = "#394a3f"; R(-1, 1, 2, 4); R(-3.5, -1, 2, 2); R(1.5, -1, 2, 2); break;
       default: ctx.beginPath(); ctx.arc(0, 0, 3.5, 0, 7); ctx.fill();
@@ -293,7 +295,14 @@ const Scene = (() => {
     }
     for (const v of ground) A.car(c, v, t);
     for (const p of E.peds) if (inView(p)) { if (p.dead) A.person(c, p, t); }
+    const GC = typeof Gangs !== "undefined" ? Gangs.GANGS : null;
+    if (GC) for (const p of E.peds) if (p.gang && !p.dead && (!p.disguised || p.revealed) && inView(p)) { c.globalAlpha = .45; A.ellipse(c, p.x, p.y + 2, p.notable ? 11 : 8, p.notable ? 6 : 4.5, GC[p.gang].color); c.globalAlpha = 1; }
     for (const p of E.peds) if (inView(p) && !p.dead) A.person(c, p, t);
+    if (GC) for (const p of E.peds) if (p.notable && !p.dead && inView(p)) { // name tags over notable gangsters
+      const nm = p.notable.name, w = nm.length * 4.6 + 10;
+      A.rect(c, p.x - w / 2, p.y - 31, w, 11, "#141a17cc"); A.rect(c, p.x - w / 2, p.y - 31, 2.5, 11, GC[p.gang].color);
+      A.label(c, nm, p.x + 1, p.y - 22.5, 7, GC[p.gang].color);
+    }
     if (G.S.aimLine && G.aim.active && !G.S.cut) {
       const pb = G.p.car || G.p, a = Math.atan2(G.aim.y - pb.y, G.aim.x - pb.x);
       c.strokeStyle = "#ffe9a8aa"; c.lineWidth = 1.5; c.setLineDash([5, 6]);
@@ -402,6 +411,7 @@ const Scene = (() => {
     if (!G.race) for (const r of W.races) blip(r.x, r.y, "flag", "#ffcf7a");
     for (const v of E.vehicles) if (v.ai && v.ai.kind === "cop") { const bx = sx(v.x), by = sy(v.y); if (hyp(bx - R, by - R) < R - 4) { rc.fillStyle = Math.sin(t * 10) > 0 ? "#ff4a3a" : "#4a8aff"; rc.fillRect(bx - 2.5, by - 2.5, 5, 5); } }
     for (const q of E.peds) if (q.cop && !q.dead) { const bx = sx(q.x), by = sy(q.y); if (hyp(bx - R, by - R) < R - 4) { rc.fillStyle = "#6aa0ff"; rc.fillRect(bx - 1.5, by - 1.5, 3, 3); } }
+    if (typeof Gangs !== "undefined") for (const q of E.peds) if (q.gang && !q.dead && (!q.disguised || q.revealed)) { const bx = sx(q.x), by = sy(q.y), r2 = q.notable ? 3 : 1.6; if (hyp(bx - R, by - R) < R - 4) { rc.fillStyle = Gangs.GANGS[q.gang].color; rc.fillRect(bx - r2, by - r2, r2 * 2, r2 * 2); if (q.notable) { rc.strokeStyle = "#141a17"; rc.lineWidth = 1; rc.strokeRect(bx - r2, by - r2, r2 * 2, r2 * 2); } } }
     if (G.race) for (const r of G.race.racers) { const bx = sx(r.v.x), by = sy(r.v.y); if (hyp(bx - R, by - R) < R - 4) { rc.fillStyle = "#f4efe1"; rc.beginPath(); rc.arc(bx, by, 2.5, 0, 7); rc.fill(); } }
     if (nav) blip(nav.target.x, nav.target.y, G.race ? "flag" : "pin", G.race ? "#ffcf6a" : "#ffe28a", true);
     rc.restore();
@@ -448,6 +458,20 @@ const Scene = (() => {
       }
       ctx.textAlign = "left";
     }
+    if (overlay.turf && typeof Gangs !== "undefined") { // gang turf: coloured blocks, hatched where the hold is shaky
+      for (const q of Gangs.cells()) {
+        const col = Gangs.GANGS[q.owner].color, x = sx(q.x), y = sy(q.y), s2 = q.s / units;
+        if (x > w || y > h || x + s2 < 0 || y + s2 < 0) continue;
+        ctx.globalAlpha = .34; ctx.fillStyle = col; ctx.fillRect(x, y, s2, s2);
+        if (q.hold < 50) { ctx.globalAlpha = .55; ctx.strokeStyle = "#141a17"; ctx.lineWidth = 1; ctx.beginPath(); for (let k = -s2; k < s2; k += 7) { ctx.moveTo(x + Math.max(0, k), y + Math.max(0, -k)); ctx.lineTo(x + Math.min(s2, k + s2), y + Math.min(s2, s2 - k)); } ctx.stroke(); }
+        ctx.globalAlpha = .7; ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, s2 - 1, s2 - 1);
+      }
+      ctx.globalAlpha = 1;
+      for (const hq of Gangs.hideouts()) { const x = sx(hq.x), y = sy(hq.y); ctx.globalAlpha = hq.alive ? 1 : .45; ctx.fillStyle = "#24312a"; ctx.beginPath(); ctx.arc(x, y, hq.rank === "leader" ? 9 : 7, 0, 7); ctx.fill(); icon(ctx, hq.hidden ? "unknown" : "skull", x, y, (hq.rank === "leader" ? 9 : 7) / 8.5, hq.color); ctx.globalAlpha = 1; }
+      const pb2 = G.worldPos(), o2 = Gangs.ownerAt(pb2.x, pb2.y);
+      ctx.font = "bold 11px monospace"; const tl = o2 ? "You're in " + Gangs.GANGS[o2].name + " turf" : "Neutral ground";
+      ctx.fillStyle = "#24312add"; ctx.fillRect(8, 8, ctx.measureText(tl).width + 14, 18); ctx.fillStyle = o2 ? Gangs.GANGS[o2].color : "#e8dfc2"; ctx.fillText(tl, 15, 21);
+    }
     const nav = G.gps();
     if (nav && nav.path) { ctx.strokeStyle = "#c78cff"; ctx.lineWidth = 3; ctx.beginPath(); nav.path.forEach((q, k) => k ? ctx.lineTo(sx(q.x), sy(q.y)) : ctx.moveTo(sx(q.x), sy(q.y))); ctx.stroke(); }
     const pin = (x, y, kind, col, r = 7) => { ctx.fillStyle = "#24312a"; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); icon(ctx, kind, x, y, r / 8.5, col); };
@@ -469,5 +493,6 @@ const Scene = (() => {
     }
   }
 
-  return { draw, drawRadar, map, toWorld, icon, darkness, view, baseMap, q };
+  const overlay = { turf: false };
+  return { draw, drawRadar, map, toWorld, icon, darkness, view, baseMap, q, overlay };
 })();

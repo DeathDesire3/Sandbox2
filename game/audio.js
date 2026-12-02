@@ -72,7 +72,7 @@ const Sfx = (() => {
   return {
     toggle, update, tone, shot, boom, crash, burst,
     get on() { return on; },
-    ping: () => tone(880, .12, "sine", .07), cash: () => { tone(1320, .08, "square", .04); setTimeout(() => tone(1760, .12, "square", .04), 70); },
+    ping: () => tone(880, .12, "sine", .07), beep: () => tone(1900, .06, "square", .05), cash: () => { tone(1320, .08, "square", .04); setTimeout(() => tone(1760, .12, "square", .04), 70); },
     deny: () => tone(160, .2, "square", .05), click: () => tone(600, .04, "square", .03), horn: () => { tone(330, .35, "sawtooth", .05); tone(415, .35, "sawtooth", .04); },
     punch: () => burst(.08, 500, .2), thud: () => burst(.12, 300, .3), count: n => tone(n ? 520 : 1040, n ? .18 : .5, "square", .06),
     hurt: () => tone(110, .15, "sawtooth", .05, .6), pickup: () => tone(990, .1, "triangle", .07, 1.5), big: () => tone(220, .5, "sawtooth", .05, .5)

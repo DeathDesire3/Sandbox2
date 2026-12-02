@@ -10,7 +10,9 @@ const Ent = (() => {
   const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
   const vehicles = [], peds = [], projectiles = [], fx = [], decals = [], tracers = [];
   const takenParked = new Set(), spawnedParked = new Set();
-  let G = null, heli = null, spawnTimer = 0, parkTimer = 0;
+  let G = null, heli = null, spawnTimer = 0, parkTimer = 0, gangTimer = 0, raidT = 40, hitT = 20;
+  const squadT = {};
+  const GANGS_ON = () => typeof Gangs !== "undefined";
 
   // ---------------------------------------------------------------- vehicles
   function spawnVehicle(model, x, y, a, o = {}) {
@@ -452,20 +454,24 @@ const Ent = (() => {
       }
       return;
     }
+    chase(v, dt, tgt, lvl >= 2, "cop");
+  }
+  function chase(v, dt, tgt, fast, kind) { // pursue a target: straight at it when close, by road when far
+    const ai = v.ai, d = hyp(tgt.x - v.x, tgt.y - v.y);
     if (d < 280) { // direct pursuit
       const lead = clamp(d / 300, 0, .6);
       const tx = tgt.x + (tgt.vx || 0) * lead, ty = tgt.y + (tgt.vy || 0) * lead;
       const da = angDiff(v.a, Math.atan2(ty - v.y, tx - v.x));
       v.ctl.steer = clamp(da * 2.2, -1, 1);
-      const want = lvl >= 2 ? 420 : d > 70 ? 260 : 60;
+      const want = fast ? 420 : d > 70 ? 260 : 60;
       throttle(v, Math.abs(da) > 1.4 ? 120 : want);
       ai.wp.length = 0; ai.prev = { x: v.x, y: v.y };
       ai.direct = true;
     } else {
       if (ai.direct) { // rejoin road network
         const n = W.nearestNode(v.x, v.y, 3), pp = W.nearestPoly(v.x, v.y, 300);
-        if (pp && (!n || pp.d < hyp(n[0] * B - v.x, n[1] * B - v.y))) { const keep = { x: v.x, y: v.y, a: v.a }; startPoly(v, pp, "cop"); Object.assign(v, keep); v.ai.goal = { x: tgt.x, y: tgt.y }; v.ai.cruise = 360; }
-        else if (n) { const [i, j] = n, ds = [0, 1, 2, 3].filter(k => W.edge(i, j, k)); if (ds.length) { startTraffic(v, i, j, W.pick(ds, rand()), 0, "cop"); v.ai.goal = { x: tgt.x, y: tgt.y }; v.ai.cruise = 330; } }
+        if (pp && (!n || pp.d < hyp(n[0] * B - v.x, n[1] * B - v.y))) { const keep = { x: v.x, y: v.y, a: v.a }; startPoly(v, pp, kind); Object.assign(v, keep); v.ai.goal = { x: tgt.x, y: tgt.y }; v.ai.cruise = 360; }
+        else if (n) { const [i, j] = n, ds = [0, 1, 2, 3].filter(k => W.edge(i, j, k)); if (ds.length) { startTraffic(v, i, j, W.pick(ds, rand()), 0, kind); v.ai.goal = { x: tgt.x, y: tgt.y }; v.ai.cruise = 330; } }
         ai.direct = false;
         return;
       }
@@ -474,8 +480,335 @@ const Ent = (() => {
       if (ob.who && ob.who !== G.p && ob.who.driver !== "player") want = Math.min(want, Math.max(30, (ob.dist - 30) * 2));
       throttle(v, want);
     }
-    if (speedOf(v) < 8 && Math.abs(v.ctl.gas) > 0) ai.stuckT = (ai.stuckT || 0) + dt; else ai.stuckT = 0;
-    if (ai.stuckT > 1.6) { v.ctl.gas = 0; v.ctl.brake = 1; v.ctl.steer = -v.ctl.steer || 1; if (ai.stuckT > 2.8) ai.stuckT = 0; }
+    const a2 = v.ai;
+    if (!a2) return;
+    if (speedOf(v) < 8 && Math.abs(v.ctl.gas) > 0) a2.stuckT = (a2.stuckT || 0) + dt; else a2.stuckT = 0;
+    if (a2.stuckT > 1.6) { v.ctl.gas = 0; v.ctl.brake = 1; v.ctl.steer = -v.ctl.steer || 1; if (a2.stuckT > 2.8) a2.stuckT = 0; }
+  }
+
+
+  // ---------------------------------------------------------------- gangs (strategy lives in gangs.js)
+  const nearPlayer = (o, r) => G && hyp((G.p.car || G.p).x - o.x, (G.p.car || G.p).y - o.y) < r;
+  function spawnGangster(g, x, y, o = {}) {
+    const p = spawnPed(x, y, { gang: g, look: Gangs.look(g, rand, D.randomLook(rand)), hp: 60, armed: rand() < .85 ? Gangs.gun(g, rand) : null, state: "hang", home: { x, y }, crimeT: 12 + rand() * 30, scanT: rand() * .5, fireT: .4 + rand() * .6, timer: rand() * 3, ...o });
+    p.tough = true;
+    return p;
+  }
+  function cornerNear(x, y, r = 2) {
+    const n = W.nearestNode(x, y, r);
+    if (!n) return null;
+    for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]].sort(() => rand() - .5)) {
+      const c = { i: n[0], j: n[1], sx, sy }, pos = cornerPos(c);
+      if (!W.blocked(pos.x, pos.y, 6) && !W.water(pos.x, pos.y)) return { c, ...pos };
+    }
+    return null;
+  }
+  function crewAt(g, x, y, n, o = {}) {
+    const at = cornerNear(x, y);
+    if (!at || (!o.raid && Gangs.ownerAt(at.x, at.y) !== g)) return [];
+    const made = [];
+    for (let k = 0; k < n; k++) {
+      const ox = at.x + (rand() - .5) * 26, oy = at.y + (rand() - .5) * 26;
+      if (W.blocked(ox, oy, 5)) continue;
+      made.push(spawnGangster(g, ox, oy, o));
+    }
+    return made;
+  }
+  function spawnNotable(n) {
+    const at = cornerNear(n.i * B, n.j * B, 4);
+    if (!at) return;
+    const boss = n.rank === "leader";
+    const mob = Gangs.isMafia(n.gang);
+    const p = spawnGangster(n.gang, at.x, at.y, { hp: boss ? (mob ? 220 : 200) : 130, armed: boss ? (mob ? "pistol" : "rifle") : "smg", state: "guard", notable: { id: n.id, rank: n.rank, name: n.name } });
+    p.look = mob ? { ...p.look, top: boss ? "suit-white" : "suit-black", hat: "fedora", extra: "watch" } : { ...p.look, extra: "chain", hat: boss ? "hat-none" : p.look.hat };
+    for (let k = 0; k < (boss ? (mob ? 4 : 3) : 2); k++) {
+      const a = k * 2.1 + rand(), gx = at.x + Math.cos(a) * 26, gy = at.y + Math.sin(a) * 26;
+      if (!W.blocked(gx, gy, 5)) spawnGangster(n.gang, gx, gy, { state: "guard", hp: mob ? 95 : 80, armed: mob ? (rand() < .5 ? "rifle" : "smg") : rand() < .5 ? "smg" : "shotgun", guard: n.id });
+    }
+  }
+  function spawnSquad(g, px, py) { // a car full of armed gangsters, hunting you
+    for (let tries = 0; tries < 6; tries++) {
+      const ang = rand() * Math.PI * 2, dist = G.viewR + 200 + rand() * 300;
+      const x = px + Math.cos(ang) * dist, y = py + Math.sin(ang) * dist;
+      const node = W.nearestNode(x, y, 3), d0 = Gangs.GANGS[g];
+      let v = null;
+      if (node) {
+        const [i, j] = node, ds = [0, 1, 2, 3].filter(d => W.edge(i, j, d));
+        if (!ds.length) continue;
+        const d = W.pick(ds, rand()), cls = W.edge(i, j, d), q = lanePoint(i, j, d, cls, 0, 60);
+        if (vehicles.some(o => Math.abs(o.x - q.x) < 60 && Math.abs(o.y - q.y) < 60)) continue;
+        v = spawnVehicle(d0.car, q.x, q.y, Math.atan2(DY[d], DX[d]), { color: d0.carColor });
+        if (bodyBlocked(v, v.x, v.y, v.a)) { vehicles.splice(vehicles.indexOf(v), 1); continue; }
+        startTraffic(v, i, j, d, 0, "gang");
+      } else {
+        const pp = W.nearestPoly(x, y, 500);
+        if (!pp || W.miniAt(pp.x, pp.y, 40) || vehicles.some(o => Math.abs(o.x - pp.x) < 60 && Math.abs(o.y - pp.y) < 60)) continue;
+        v = spawnVehicle(d0.car, pp.x, pp.y, 0, { color: d0.carColor });
+        startPoly(v, pp, "gang");
+      }
+      const lvl = Gangs.war(g);
+      v.driver = "npc"; v.gang = g; v.squad = true; v.crew = lvl >= 3 ? 3 : 2;
+      v.npcLook = Gangs.look(g, rand, D.randomLook(rand)); v.npcArmed = lvl >= 3 ? "smg" : Gangs.gun(g, rand);
+      v.ai.goal = { x: px, y: py }; v.ai.cruise = 330;
+      return v;
+    }
+    return null;
+  }
+  function gangCarAI(v, dt) {
+    const ai = v.ai, g = v.gang, lvl = g ? Gangs.war(g) : 0, pl = G.p, tgt = pl.car || pl;
+    if (lvl < (Gangs.isMafia(g) ? 3 : 2) || pl.dead || (G.S && G.S.inside)) { ai.kind = "traffic"; ai.goal = null; ai.cruise = 170; return; }
+    const d = hyp(tgt.x - v.x, tgt.y - v.y);
+    if (d < 170 && v.crew > 0 && (!pl.car || speedOf(pl.car) < 60)) { // pile out and fight
+      throttle(v, 0); v.ctl.steer = 0;
+      if (speedOf(v) < 40) {
+        for (let k = 0; k < v.crew; k++) {
+          const side = k % 2 ? 1 : -1, ox = v.x - Math.sin(v.a) * 16 * side + Math.cos(v.a) * (k > 1 ? -14 : 0), oy = v.y + Math.cos(v.a) * 16 * side + Math.sin(v.a) * (k > 1 ? -14 : 0);
+          if (!W.blocked(ox, oy, 5)) spawnGangster(g, ox, oy, { grudge: true, squad: true, armed: lvl >= 3 ? (rand() < .5 ? "smg" : "shotgun") : Gangs.gun(g, rand), scanT: 0 });
+        }
+        v.crew = 0; v.ai = null; v.driver = null;
+      }
+      return;
+    }
+    if (d < 260 && pl.car && v.crew > 0) { // drive-by
+      ai.shootT = (ai.shootT || 0) - dt;
+      if (ai.shootT <= 0) { ai.shootT = .45 + rand() * .5; fire({ x: v.x, y: v.y, gang: g, vehicle: v }, v.npcArmed || "pistol", Math.atan2(tgt.y - v.y, tgt.x - v.x) + (rand() - .5) * .4); }
+    }
+    ai.goal = { x: tgt.x, y: tgt.y };
+    chase(v, dt, tgt, true, "gang");
+  }
+  function driveOff(v) { // a carjacker puts his foot down
+    const keep = { x: v.x, y: v.y, a: v.a }, n = W.nearestNode(v.x, v.y, 2);
+    if (n) {
+      const [i, j] = n, ds = [0, 1, 2, 3].filter(k => W.edge(i, j, k));
+      if (ds.length) { const d = ds.reduce((b, o) => Math.abs(angDiff(v.a, Math.atan2(DY[o], DX[o]))) < Math.abs(angDiff(v.a, Math.atan2(DY[b], DX[b]))) ? o : b, ds[0]); startTraffic(v, i, j, d, 0, "traffic"); }
+    } else { const pp = W.nearestPoly(v.x, v.y, 300); if (pp) startPoly(v, pp, "traffic"); }
+    Object.assign(v, keep);
+    if (v.ai) { v.ai.panic = 12; v.ai.cruise = 250; }
+  }
+  function policeResponse(x, y, chance, gang) { // a patrol pair comes to deal with the gang
+    if (gang && Gangs.isMafia(gang)) return; // the Family has friends in the department
+    if (rand() > chance || G.wanted.level || peds.filter(p => p.state === "copgang").length >= 4) return;
+    for (let tries = 0; tries < 5; tries++) {
+      const a = rand() * Math.PI * 2, at = cornerNear(x + Math.cos(a) * 380, y + Math.sin(a) * 380, 2);
+      if (!at) continue;
+      for (let k = 0; k < 2; k++) spawnPed(at.x + k * 12, at.y, { cop: true, state: "copgang", armed: "pistol", weapon: "pistol", scene: { x, y }, scanT: 0, fireT: 1, timer: 0, hp: 80 });
+      return;
+    }
+  }
+  function nearestCivilian(p, r) {
+    let best = null, bd = r;
+    for (const o of peds) { if (o.dead || o.cop || o.gang || o.state === "fare") continue; const d = hyp(o.x - p.x, o.y - p.y); if (d < bd) { bd = d; best = o; } }
+    return best;
+  }
+  function pickFoe(p) {
+    const g = p.gang, pl = G.p, pt = pl.car || pl;
+    if (p.disguised && !p.revealed) return !pl.dead && !(G.S && G.S.inside) ? pt : null; // on a job: only you
+    let best = null, bd = 1e9;
+    const consider = (o, d) => { if (d < bd) { bd = d; best = o; } };
+    if (!pl.dead && !(G.S && G.S.inside)) {
+      const d = hyp(pt.x - p.x, pt.y - p.y), lvl = Gangs.war(g);
+      const range = p.grudge ? 520 : p.squad ? 650 : lvl >= 2 ? 380 : lvl >= 1 && Gangs.ownerAt(pt.x, pt.y) === g ? 330 : p.guard || p.notable ? (lvl >= 1 ? 300 : 0) : 0;
+      if (d < range) consider(pt, d * (p.grudge ? .5 : 1));
+    }
+    for (const o of peds) {
+      if (o === p || o.dead) continue;
+      const dx = o.x - p.x, dy = o.y - p.y;
+      if (Math.abs(dx) > 340 || Math.abs(dy) > 340) continue;
+      const d = hyp(dx, dy);
+      if (o.gang && o.gang !== g) { if (d < 300) consider(o, d * (p.alert === o.gang ? .6 : 1)); }
+      else if (o.cop && !o.gang && (o.state === "copgang" || (o.state === "cop" && p.alertCop)) && d < 290) consider(o, d * 1.1);
+      else if (o === p.victim) consider(o, d * .3);
+    }
+    return best;
+  }
+  function gangFight(p, foe, dt) {
+    const d = hyp(foe.x - p.x, foe.y - p.y), wp = p.armed && D.weapons[p.armed];
+    if (p.disguised && !p.revealed) { // a hitman strolls up like any pedestrian, then draws
+      if (d > 72 && !(G.p.car && foe === G.p.car && d < 140)) { p.weapon = null; moveTo(p, foe.x, foe.y, 44, dt); p.running = false; return; }
+      p.revealed = true; p.fireT = .25;
+      if (foe === G.p || foe === G.p.car) G.emit("notice", "Hitman! The Godfather sends his regards.");
+    }
+    p.weapon = p.armed || null;
+    p.a = Math.atan2(foe.y - p.y, foe.x - p.x);
+    if (wp) {
+      const ideal = Math.min(wp.range * .5, foe === G.p.car ? 150 : 210);
+      if (d > ideal) { moveTo(p, foe.x, foe.y, 92, dt); p.running = true; } else { p.moving = false; p.running = false; }
+      p.a = Math.atan2(foe.y - p.y, foe.x - p.x);
+      p.fireT -= dt;
+      if (p.fireT <= 0 && d < wp.range * .9) {
+        p.fireT = (wp.auto ? .42 : wp.pellets ? 1.2 : .8) + rand() * .7;
+        fire({ x: p.x, y: p.y, ped: p, gang: p.gang }, p.armed, p.a + (rand() - .5) * (.1 + d / 1500));
+      }
+    } else if (d > 14) { moveTo(p, foe.x, foe.y, 100, dt); p.running = true; }
+    else {
+      p.moving = false; p.fireT -= dt;
+      if (p.fireT <= 0) { p.fireT = .65; p.punch = .2; if (foe === G.p) G.hurtPlayer(6, p); else if (!foe.M) damagePed(foe, 9, "gang:" + p.gang, p.a, 50); G.emit("punch", p); }
+    }
+  }
+  function startCrime(p) {
+    p.crimeT = 20 + rand() * 35;
+    const r = rand();
+    if (r < .45) { const v = nearestCivilian(p, 230); if (v) { p.victim = v; p.state = "mug"; } }
+    else if (r < .75) {
+      const car = vehicles.find(v => v.driver === "npc" && v.ai && v.ai.kind === "traffic" && !v.gang && !v.squad && hyp(v.x - p.x, v.y - p.y) < 220 && speedOf(v) < 50);
+      if (car) { p.jackCar = car; p.state = "jack"; }
+    } else if (r < .87) {
+      const v = nearestCivilian(p, 260);
+      if (v) { p.victim = v; p.scanT = 0; scare(p.x, p.y, 280, p); policeResponse(p.x, p.y, .6, p.gang); }
+    }
+  }
+  function gangHurt(p, by) {
+    if (by === "player") {
+      p.grudge = true; p.scanT = 0;
+      if (GANGS_ON()) Gangs.hurt(p, by);
+      for (const o of peds) if (o.gang === p.gang && !o.dead && hyp(o.x - p.x, o.y - p.y) < 360) { o.grudge = true; o.scanT = 0; }
+    } else if (by === "cop") { p.alertCop = true; p.scanT = 0; }
+    else if (typeof by === "string" && by.startsWith("gang:")) { p.alert = by.slice(5); p.scanT = 0; }
+    if (p.state === "mug" || p.state === "jack") p.state = "hang";
+  }
+  function gangAI(p, dt) {
+    p.punch = Math.max(0, p.punch - dt);
+    if (p.victim && p.victim.dead) p.victim = null;
+    p.scanT -= dt;
+    if (p.scanT <= 0) { p.scanT = .35 + rand() * .3; p.foe = pickFoe(p); }
+    const f = p.foe;
+    if (f && (f.dead || (f === G.p && (G.p.dead || G.p.car)) || (f === G.p.car && G.p.car !== f) || (G.S && G.S.inside && (f === G.p || f === G.p.car)))) p.foe = null;
+    if (p.foe) { gangFight(p, p.foe, dt); return; }
+    p.running = false; p.weapon = null;
+    if (p.hp < 18) { // badly hurt next to a cop: arrested
+      const cop = peds.find(o => o.cop && !o.dead && hyp(o.x - p.x, o.y - p.y) < 45);
+      if (cop) { Gangs.arrested(p); p.removeMe = true; return; }
+    }
+    switch (p.state) {
+      case "hang": case "guard": {
+        const h = p.home || p;
+        if (hyp(h.x - p.x, h.y - p.y) > 24) moveTo(p, h.x, h.y, 32, dt);
+        else {
+          p.moving = false; p.timer -= dt;
+          if (p.timer <= 0) { p.timer = 2 + rand() * 4; p.a = rand() * 6.28; if (p.state === "hang" && rand() < .3) p.home = { x: h.x + (rand() - .5) * 30, y: h.y + (rand() - .5) * 30 }; }
+        }
+        if (p.state === "hang" && !p.notable && !p.guard && !Gangs.isMafia(p.gang) && !(G.S && G.S.inside)) { p.crimeT -= dt; if (p.crimeT <= 0) startCrime(p); }
+        break;
+      }
+      case "raid": {
+        const t = p.raidTo;
+        if (!t || hyp(t.x - p.x, t.y - p.y) < 20) { p.state = "hang"; p.home = { x: p.x, y: p.y }; break; }
+        moveTo(p, t.x, t.y, 75, dt); p.running = true;
+        break;
+      }
+      case "mug": {
+        const v = p.victim;
+        if (!v || hyp(v.x - p.x, v.y - p.y) > 420) { p.state = "hang"; p.victim = null; break; }
+        const d = moveTo(p, v.x, v.y, 82, dt); p.running = true;
+        if (d < 14) {
+          p.punch = .2; damagePed(v, 6, "gang:" + p.gang, p.a, 70);
+          if (!v.dead) { v.state = "flee"; v.timer = 8; v.threat = p; }
+          Gangs.crime(p.gang, "mugging", p.x, p.y, true);
+          p.victim = null; p.state = "hang"; policeResponse(p.x, p.y, .35, p.gang);
+        }
+        break;
+      }
+      case "jack": {
+        const v = p.jackCar;
+        if (!v || v.dead || v.driver !== "npc" || hyp(v.x - p.x, v.y - p.y) > 320) { p.state = "hang"; p.jackCar = null; break; }
+        const d = moveTo(p, v.x, v.y, 96, dt); p.running = true;
+        if (d < 26 && speedOf(v) < 70) {
+          bail(v, true);
+          v.driver = "npc"; v.gang = p.gang; v.npcLook = p.look; v.npcArmed = p.armed;
+          driveOff(v);
+          Gangs.crime(p.gang, "carjacking", p.x, p.y, !nearPlayer(p, 700));
+          p.removeMe = true;
+          policeResponse(v.x, v.y, .4, p.gang);
+        }
+        break;
+      }
+      default: p.state = "hang"; p.home = { x: p.x, y: p.y };
+    }
+  }
+  function copGangAI(p, dt) { // officers sent to a gang incident
+    if (G.wanted.level) { p.state = "cop"; return; }
+    p.scanT -= dt;
+    if (p.scanT <= 0) {
+      p.scanT = .5;
+      let best = null, bd = 460;
+      for (const o of peds) if (o.gang && !o.dead) { const d = hyp(o.x - p.x, o.y - p.y); if (d < bd) { bd = d; best = o; } }
+      p.foe = best;
+    }
+    p.weapon = p.armed;
+    const f = p.foe;
+    if (f && !f.dead) {
+      const d = hyp(f.x - p.x, f.y - p.y);
+      p.a = Math.atan2(f.y - p.y, f.x - p.x);
+      if (d > 150) { moveTo(p, f.x, f.y, 92, dt); p.running = true; } else { p.moving = false; p.running = false; }
+      p.fireT -= dt;
+      if (p.fireT <= 0 && d < 380) { p.fireT = .9 + rand() * .8; fire({ x: p.x, y: p.y, ped: p, cop: true }, p.armed, p.a + (rand() - .5) * (.2 + d / 1000)); }
+      return;
+    }
+    p.timer -= dt;
+    if (p.scene && hyp(p.scene.x - p.x, p.scene.y - p.y) > 40 && p.timer > -25) { moveTo(p, p.scene.x, p.scene.y, 80, dt); p.running = true; }
+    else if (p.timer < -10 || !p.scene) { p.state = "walk"; p.leave = 1; snapCorner(p); }
+    else p.moving = false;
+  }
+  function gangPopulate(px, py) {
+    const low = G.S && G.S.lowSpec, here = Gangs.ownerAt(px, py);
+    const live = peds.filter(p => p.gang && !p.dead);
+    // street crews in their turf, placed out of sight in the spawn ring
+    const want = here ? (low ? 5 : 8) : 0;
+    if (live.filter(p => !p.notable && !p.guard).length < want + 3) {
+      const ang = rand() * Math.PI * 2, dist = G.viewR * (.75 + rand() * .45), x = px + Math.cos(ang) * dist, y = py + Math.sin(ang) * dist;
+      const g = Gangs.ownerAt(x, y);
+      if (g && live.filter(p => p.gang === g && !p.notable && !p.guard).length < (g === here ? want : 4)) crewAt(g, x, y, 2 + (rand() < .5 ? 1 : 0));
+    }
+    // notable gangsters at their hangouts
+    for (const n of Gangs.notables()) {
+      if (!n.alive || hyp(n.i * B - px, n.j * B - py) > G.viewR + 260) continue;
+      if (!peds.some(p => p.notable && p.notable.id === n.id)) spawnNotable(n);
+    }
+    // the Godfather's hitmen: they look like anyone else until they draw
+    const mob = Gangs.IDS.find(g => Gangs.isMafia(g)), mlvl = mob ? Gangs.war(mob) : 0;
+    hitT -= .8;
+    if (mlvl >= 1 && hitT <= 0) {
+      const have = peds.filter(p => p.disguised && !p.dead).length;
+      if (have < (mlvl >= 2 ? 2 : 1)) {
+        const ang = rand() * Math.PI * 2, at = cornerNear(px + Math.cos(ang) * G.viewR * .95, py + Math.sin(ang) * G.viewR * .95, 2);
+        if (at) spawnGangster(mob, at.x, at.y, { look: D.randomLook(rand), disguised: true, squad: true, grudge: true, armed: "pistol", hp: 75, scanT: 0 });
+      }
+      hitT = [0, 90, 55, 35][mlvl] + rand() * 30;
+    }
+    // hit squads when a gang is at war with you
+    for (const g of Gangs.IDS) {
+      const lvl = Gangs.war(g);
+      squadT[g] = (squadT[g] || 0) - .8;
+      if (lvl < (Gangs.isMafia(g) ? 3 : 2) || squadT[g] > 0) continue;
+      const have = vehicles.filter(v => v.ai && v.ai.kind === "gang" && v.gang === g).length;
+      if (have < (lvl >= 3 ? 2 : 1) && spawnSquad(g, px, py)) squadT[g] = lvl >= 3 ? 16 : 28;
+    }
+    // some traffic in a gang's turf is gang cars (only repainted out of sight)
+    for (const v of vehicles) {
+      if (v.gangRolled || !v.ai || v.ai.kind !== "traffic" || v.driver !== "npc" || hyp(v.x - px, v.y - py) < G.viewR * .8) continue;
+      v.gangRolled = true;
+      const g = Gangs.ownerAt(v.x, v.y);
+      if (g && rand() < .14) { const d0 = Gangs.GANGS[g]; v.gang = g; v.color = d0.carColor; v.npcLook = Gangs.look(g, rand, D.randomLook(rand)); v.npcArmed = Gangs.gun(g, rand); }
+    }
+    // turf wars: a rival crew raids the block you're on
+    raidT -= .8;
+    if (raidT <= 0) { raidT = 55 + rand() * 70; borderRaid(px, py); }
+  }
+  function borderRaid(px, py) {
+    const def = Gangs.ownerAt(px, py);
+    const rivals = Gangs.IDS.filter(g => g !== def);
+    // rivals who hold turf within ~2 cells of here
+    const near = rivals.filter(g => { for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (Gangs.ownerAt(px + a * Gangs.CELL * B, py + b * Gangs.CELL * B) === g) return true; return false; });
+    if (!near.length || rand() < .35) return;
+    const att = W.pick(near, rand());
+    if (Gangs.isMafia(att)) return;
+    const ang = rand() * Math.PI * 2, x = px + Math.cos(ang) * G.viewR * .9, y = py + Math.sin(ang) * G.viewR * .9;
+    const target = cornerNear(px + (rand() - .5) * 200, py + (rand() - .5) * 200, 2) || { x: px, y: py };
+    const raiders = crewAt(att, x, y, 3 + (rand() < .5 ? 1 : 0), { raid: true, state: "raid", raidTo: { x: target.x, y: target.y }, armed: Gangs.gun(att, rand) });
+    if (!raiders.length) return;
+    if (def) crewAt(def, target.x + 60, target.y + 40, 2);
+    G.emit("notice", "Gang war! " + Gangs.GANGS[att].name + " are moving on " + (def ? Gangs.GANGS[def].name + " turf" : "this block"));
+    policeResponse(target.x, target.y, .5);
   }
 
   // ---------------------------------------------------------------- racers
@@ -574,6 +907,8 @@ const Ent = (() => {
       return;
     }
     if (p.dead) { p.timer += dt; return; }
+    if (p.gang) { gangAI(p, dt); return; }
+    if (p.state === "copgang") { copGangAI(p, dt); return; }
     const pl = G.p, plTarget = pl.car || pl;
     switch (p.state) {
       case "walk": {
@@ -641,8 +976,16 @@ const Ent = (() => {
     if (p.hp <= 0) {
       p.dead = true; p.timer = 0; p.moving = false; p.state = "dead";
       decals.push({ kind: "blood", x: p.x, y: p.y, r: 6 + rand() * 5, t: 0 });
-      if (rand() < .55 && G) G.dropCash(p.x, p.y, 10 + Math.floor(rand() * 60));
-      if (by === "player" && G) G.crime(p.cop ? "killcop" : "killped", p.x, p.y);
+      if (p.gang && G) G.dropCash(p.x, p.y, 40 + Math.floor(rand() * (p.notable ? 600 : 160)));
+      else if (rand() < .55 && G) G.dropCash(p.x, p.y, 10 + Math.floor(rand() * 60));
+      if (by === "player" && G) G.crime(p.cop ? "killcop" : p.gang ? (Gangs.isMafia(p.gang) ? "killmob" : "killgang") : "killped", p.x, p.y);
+      if (GANGS_ON()) {
+        if (p.gang) Gangs.killed(p, by);
+        else if (typeof by === "string" && by.startsWith("gang:")) Gangs.crime(by.slice(5), "murder", p.x, p.y, !nearPlayer(p, 900));
+      }
+    } else if (p.gang) {
+      gangHurt(p, by);
+      if (by === "player" && G) G.crime("assault", p.x, p.y);
     } else if (by === "player" && G) {
       G.crime(p.cop ? "hitcop" : "assault", p.x, p.y);
       if (p.cop) { if (!G.wanted.level) G.crime("hitcop", p.x, p.y); }
@@ -652,7 +995,7 @@ const Ent = (() => {
   }
   function scare(x, y, radius, threat) {
     for (const p of peds) {
-      if (p.dead || p.cop || p.state === "fight" || p.state === "fare") continue;
+      if (p.dead || p.cop || p.gang || p.state === "fight" || p.state === "fare") continue;
       if (hyp(p.x - x, p.y - y) < radius) { p.state = "flee"; p.timer = 6 + rand() * 4; p.threat = threat || { x, y }; }
     }
     for (const v of vehicles) if (v.ai && v.ai.kind === "traffic" && hyp(v.x - x, v.y - y) < radius) v.ai.panic = 7;
@@ -688,7 +1031,7 @@ const Ent = (() => {
     fx.push({ kind: "flash", x: sx, y: sy, a: ang, life: .06, max: .06 });
     if (wp.rocket || wp.thrown) {
       const sp = wp.rocket ? wp.speed : Math.min(o.throwDist || 260, 320) * 1.6;
-      projectiles.push({ kind: wp.rocket ? "rocket" : "grenade", x: sx, y: sy, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, t: 0, fuse: 1.8, owner: shooter, by: shooter.player ? "player" : shooter.cop ? "cop" : null, ignore: shooter.vehicle });
+      projectiles.push({ kind: wp.rocket ? "rocket" : "grenade", x: sx, y: sy, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, t: 0, fuse: 1.8, owner: shooter, by: shooter.player ? "player" : shooter.cop ? "cop" : shooter.gang ? "gang:" + shooter.gang : null, ignore: shooter.vehicle });
       return;
     }
     const n = wp.pellets || 1;
@@ -705,6 +1048,7 @@ const Ent = (() => {
     for (const p of peds) {
       if (p === shooter.ped || p.dead) continue;
       if (shooter.cop && p.cop) continue;
+      if (shooter.gang && p.gang === shooter.gang) continue;
       const t = (p.x - x) * dx + (p.y - y) * dy;
       if (t < 0 || t > best) continue;
       if (Math.abs((p.x - x) * dy - (p.y - y) * dx) < 6) { best = t; hit = p; kind = "ped"; }
@@ -724,14 +1068,14 @@ const Ent = (() => {
     }
     const ex = x + dx * best, ey = y + dy * best;
     tracers.push({ x, y, ex, ey, life: .08 });
-    const by = shooter.player ? "player" : shooter.cop ? "cop" : null;
+    const by = shooter.player ? "player" : shooter.cop ? "cop" : shooter.gang ? "gang:" + shooter.gang : null;
     if (kind === "ped") damagePed(hit, dmg, by, a, 40);
     else if (kind === "veh") {
       damageVehicle(hit, dmg * 1.4, by);
       fx.push({ kind: "spark", x: ex, y: ey, life: .15, max: .15 });
       if (hit.driver === "player" && !shooter.player && G && rand() < .3) G.hurtPlayer(dmg * .5, shooter);
       if (by === "player" && hit.ai && hit.ai.kind === "traffic") { hit.ai.panic = 8; if (rand() < .25 && hit.driver === "npc" && speedOf(hit) < 60) bail(hit, true); }
-    } else if (kind === "player") G.hurtPlayer(dmg, shooter);
+    } else if (kind === "player") G.hurtPlayer(dmg * (shooter.gang ? .55 : 1), shooter); // gangsters hit you softer than each other
     else if (best < range) fx.push({ kind: "spark", x: ex, y: ey, life: .12, max: .12 });
     if (by === "player") scare(x, y, 340, G.p);
     return hit;
@@ -847,6 +1191,11 @@ const Ent = (() => {
     if (W.blocked(x, y, 4)) { x = v.x - Math.cos(side) * 16; y = v.y - Math.sin(side) * 16; }
     const p = spawnPed(x, y, { look: v.npcLook || D.randomLook(rand) });
     p.state = flee ? "flee" : "fight"; p.timer = flee ? 8 : 12; p.threat = G ? G.p : null;
+    if (v.gang && GANGS_ON()) { // a gangster: he fights whoever pulled him out
+      Object.assign(p, { gang: v.gang, hp: 60, armed: v.npcArmed || Gangs.gun(v.gang, rand), state: "hang", home: { x, y }, crimeT: 30, scanT: 0, fireT: .6 });
+      if (G && hyp((G.p.car || G.p).x - v.x, (G.p.car || G.p).y - v.y) < 160) p.grudge = true;
+      v.gang = null;
+    }
     v.driver = null; v.ai = null; v.ctl = { gas: 0, brake: 0, steer: 0, hand: 1 };
     return p;
   }
@@ -875,7 +1224,7 @@ const Ent = (() => {
     for (let k = vehicles.length - 1; k >= 0; k--) {
       const v = vehicles[k], d = hyp(v.x - px, v.y - py);
       if (v.driver === "player" || v.persistent || (v.ai && v.ai.kind === "racer")) continue;
-      const far = v.parkedId ? viewR + 500 : v.ai && v.ai.kind === "cop" ? viewR + 1100 : v.ai && v.ai.cls === 3 ? viewR + 1000 : viewR + 420;
+      const far = v.parkedId ? viewR + 500 : v.ai && (v.ai.kind === "cop" || v.ai.kind === "gang") ? viewR + 1100 : v.ai && v.ai.cls === 3 ? viewR + 1000 : viewR + 420;
       const hopeless = v.ai && v.ai.kind === "traffic" && (v.ai.idle || 0) > 14 && d > viewR * .85;
       if (d > far || hopeless) { vehicles.splice(k, 1); if (v.parkedId) spawnedParked.delete(v.parkedId); }
     }
@@ -910,6 +1259,9 @@ const Ent = (() => {
         if (cops < [0, 2, 3, 5, 7, 9][lvl] && rand() < .25) spawnCop(px, py);
       }
     }
+    // gangs: street crews, notables at their hangouts, hit squads, turf raids
+    gangTimer -= dt;
+    if (gangTimer <= 0 && GANGS_ON() && !(G.S && G.S.inside) && !racing) { gangTimer = .8; gangPopulate(px, py); }
     // parked cars from lots
     parkTimer -= dt;
     if (parkTimer <= 0) {
@@ -949,6 +1301,7 @@ const Ent = (() => {
         if (v.ai.kind === "traffic") trafficAI(v, dt);
         else if (v.ai.kind === "cop") copAI(v, dt);
         else if (v.ai.kind === "racer") racerAI(v, dt);
+        else if (v.ai.kind === "gang") gangCarAI(v, dt);
       } else if (v.driver !== "player") { v.ctl.gas = 0; v.ctl.steer = 0; v.ctl.brake = 0; v.ctl.hand = speedOf(v) < 40 ? 1 : 0; }
       physics(v, dt);
       if (v.burn > 0) {
@@ -961,6 +1314,7 @@ const Ent = (() => {
     }
     collideVehicles();
     for (const p of peds) pedAI(p, dt);
+    for (let k = peds.length - 1; k >= 0; k--) if (peds[k].removeMe) peds.splice(k, 1);
     projectilesStep(dt);
     fxStep(dt);
   }
@@ -981,6 +1335,7 @@ const Ent = (() => {
     get heli() { return heli; },
     bind: g => { G = g; },
     spawnVehicle, spawnPed, spawnTraffic, startTraffic, update, fire, explode, damageVehicle, damagePed, bail, scare,
+    spawnGangster, spawnNotable, spawnSquad, crewAt, borderRaid, policeResponse,
     clearAround, clearPolice, removeVehicle, reset, circles, bodyBlocked, speedOf, fwdSpeed, lightState, lights, angDiff, rand
   };
 })();
