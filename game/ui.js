@@ -140,7 +140,7 @@
     const bar = (v, col) => '<span class="gbar"><span class="fill" style="width:' + Math.max(2, Math.min(100, v)) + "%;background:" + col + '"></span></span>';
     const html = '<p class="small">Sundown County Police · Gang Unit. Bounties are paid when a listed gangster is taken out. Turf, strength and heat update live.</p>' +
       R.map(g => '<section class="gang" style="--gc:' + g.color + '"><header><b>' + esc(g.name) + '</b><em class="war w' + g.war + '">' + esc(g.warName) + (g.war ? "" : " to you") + "</em></header>" +
-        "<p>" + esc(g.blurb) + "</p>" + (g.mafia ? '<p class="sealed">FILE ACCESS RESTRICTED by order of the Deputy Commissioner. Most incidents involving this family are never logged.</p>' : "") +
+        "<p>" + esc(g.blurb) + "</p>" + (g.mafia ? "<p>Known fronts: " + esc(g.fronts.join(" · ")) + ". Estimated take: $" + Math.round(Math.max(0, g.take.casino) + g.take.protection).toLocaleString() + " (casino $" + Math.round(Math.max(0, g.take.casino)).toLocaleString() + ", protection $" + Math.round(g.take.protection).toLocaleString() + ").</p>" : "") + (g.mafia ? '<p class="sealed">FILE ACCESS RESTRICTED by order of the Deputy Commissioner. Most incidents involving this family are never logged.</p>' : "") +
         '<div class="gstats"><span>Turf<b>' + g.turf + ' blocks</b></span><span>Strength<b>' + g.strength + "%</b>" + bar(g.strength, g.color) + '</span><span>Heat on you<b>' + g.heat + "</b>" + bar(g.heat, "#e05a4a") + "</span>" +
         "<span>Crimes logged<b>" + g.stats.crimes + "</b></span><span>Murders<b>" + g.stats.murders + "</b></span><span>Carjackings<b>" + g.stats.jacks + "</b></span><span>Robberies<b>" + g.stats.robberies + "</b></span>" +
         "<span>Members down<b>" + g.stats.down + "</b><small>you " + g.stats.byPlayer + " · police " + g.stats.byPolice + " · rivals " + g.stats.byRivals + "</small></span><span>Arrests<b>" + g.stats.arrests + "</b></span><span>Turf won / lost<b>" + g.stats.turfWon + " / " + g.stats.turfLost + "</b></span></div>" +
@@ -243,6 +243,7 @@
     if (!refresh || shopState.id !== v.id) shopState = { id: v.id };
     const S = v.service;
     if (S === "mall") return mallMenu(v);
+    if (S === "casino") return casinoMenu(v);
     if (S === "gear") return simpleMenu(v, [{ name: "Body armor", sub: "Armor " + Math.round(G.p.armor) + " / 100", price: 250, act: () => G.buyArmor() }]);
     if (S === "clothes") return clothesMenu(v);
     if (S === "guns") return gunsMenu(v);
@@ -266,6 +267,45 @@
     const list = items.map(o => ({ ...o, tag: o.price ? money(o.price) : "Free" }));
     const sheet = frame(v.name, v.kind.toUpperCase(), cashline() + rowsHTML(list) + '<p>Health ' + Math.round(G.p.hp) + " · Armor " + Math.round(G.p.armor) + "</p>");
     bindRows(sheet, list);
+  }
+  let casinoState = { game: "slots", bet: 50, last: null, num: 17 };
+  function casinoMenu(v) {
+    const C = G.casino, cs = casinoState, bj = C.bj;
+    const SUITS = ["♠", "♥", "♦", "♣"], rank = c => ({ 1: "A", 11: "J", 12: "Q", 13: "K" })[c] || String(c);
+    const cardHTML = (c, k, hide) => hide ? '<span class="pcard back">?</span>' : '<span class="pcard' + (k % 4 === 1 || k % 4 === 2 ? " red" : "") + '">' + rank(c) + SUITS[k % 4] + "</span>";
+    const chips = [10, 50, 100, 500, 1000].map(b => '<button data-bet="' + b + '"' + (cs.bet === b ? ' class="on"' : "") + ">$" + b.toLocaleString() + "</button>").join("");
+    let game = "";
+    if (cs.game === "slots") {
+      const r = cs.last && cs.last.reels ? cs.last : null;
+      game = '<div class="reels">' + (r ? r.reels : ["7", "★", "BAR"]).map(x => '<span class="reel' + (x === "7" ? " seven" : "") + '">' + x + "</span>").join("") + "</div>" +
+        '<p class="result">' + (r ? (r.win > 0 ? (r.mult > 1 ? "WIN $" + r.win.toLocaleString() + " (" + r.mult + "×)" : "Pair — money back") : "No luck") : "Three of a kind pays 8× to 100×. Any pair pays your bet back.") + "</p>" +
+        '<div class="actions"><button class="btn primary" id="spin">Spin · $' + cs.bet.toLocaleString() + "</button></div>";
+    } else if (cs.game === "roulette") {
+      const r = cs.last && cs.last.n !== undefined ? cs.last : null;
+      game = '<div class="wheel ' + (r ? r.color : "") + '">' + (r ? r.n : "—") + "</div>" +
+        '<p class="result">' + (r ? (r.win > 0 ? "WIN $" + r.win.toLocaleString() : "House wins") : "Red/black, odd/even, low/high pay 2×. A single number pays 36×.") + "</p>" +
+        '<div class="tabs">' + [["red", "Red"], ["black", "Black"], ["odd", "Odd"], ["even", "Even"], ["low", "1–18"], ["high", "19–36"]].map(([k, n]) => '<button data-rl="' + k + '">' + n + "</button>").join("") + "</div>" +
+        '<div class="cheatrow"><input id="rlNum" type="number" min="0" max="36" value="' + cs.num + '" inputmode="numeric"><button class="btn" id="rlBetNum">Bet on number</button></div>';
+    } else {
+      const live = bj && !bj.done;
+      game = bj ? '<div class="bjrow"><small>Dealer · ' + (live ? "?" : C.handVal(bj.dealer)) + "</small>" + bj.dealer.map((c, k) => cardHTML(c, k + 2, live && k === 1)).join("") + "</div>" +
+        '<div class="bjrow"><small>You · ' + C.handVal(bj.you) + "</small>" + bj.you.map((c, k) => cardHTML(c, k)).join("") + "</div>" +
+        '<p class="result">' + (bj.done ? bj.msg + (bj.win ? " · $" + bj.win.toLocaleString() + " back" : "") : "Bet $" + bj.bet.toLocaleString() + " · hit or stand?") + "</p>" : '<p class="result">Dealer stands on 17. Blackjack pays 3:2.</p>';
+      game += '<div class="actions">' + (live ? '<button class="btn primary" id="bjHit">Hit</button><button class="btn" id="bjStand">Stand</button>' + (bj.you.length === 2 && G.p.cash >= bj.bet ? '<button class="btn" id="bjDouble">Double</button>' : "") : '<button class="btn primary" id="bjDeal">Deal · $' + cs.bet.toLocaleString() + "</button>") + "</div>";
+    }
+    const net = G.S.stats.casino || 0;
+    const sheet = frame(v.name, "CASINO · THE FAMILY WELCOMES YOU", cashline() +
+      '<div class="tabs">' + [["slots", "Slots"], ["roulette", "Roulette"], ["blackjack", "Blackjack"]].map(([k, n]) => '<button data-game="' + k + '"' + (cs.game === k ? ' class="on"' : "") + ">" + n + "</button>").join("") + "</div>" +
+      '<h3>Bet</h3><div class="tabs chips">' + chips + "</div>" + '<div class="casino">' + game + "</div>" +
+      '<p class="small">Max bet $' + C.MAX_BET.toLocaleString() + ". Your lifetime winnings here: " + (net >= 0 ? "+$" : "−$") + Math.abs(net).toLocaleString() + ". Owned and operated by the Giorno Family.</p>");
+    const again = () => casinoMenu(v);
+    sheet.querySelectorAll("[data-game]").forEach(b => b.onclick = () => { cs.game = b.dataset.game; cs.last = null; Sfx.click(); again(); });
+    sheet.querySelectorAll("[data-bet]").forEach(b => b.onclick = () => { cs.bet = +b.dataset.bet; Sfx.click(); again(); });
+    const play = r => { if (r) { cs.last = r; buzz(r.win > 0 ? [30, 40, 30] : 15); } again(); };
+    if (sheet.querySelector("#spin")) sheet.querySelector("#spin").onclick = () => play(C.slots(cs.bet));
+    sheet.querySelectorAll("[data-rl]").forEach(b => b.onclick = () => play(C.roulette(cs.bet, b.dataset.rl)));
+    if (sheet.querySelector("#rlBetNum")) sheet.querySelector("#rlBetNum").onclick = () => { const n = Math.max(0, Math.min(36, Math.floor(+sheet.querySelector("#rlNum").value || 0))); cs.num = n; play(C.roulette(cs.bet, n)); };
+    for (const [id, fn] of [["bjDeal", () => C.bjDeal(cs.bet)], ["bjHit", C.bjHit], ["bjStand", C.bjStand], ["bjDouble", C.bjDouble]]) if (sheet.querySelector("#" + id)) sheet.querySelector("#" + id).onclick = () => { fn(); Sfx.click(); again(); };
   }
   function mallMenu(v) {
     const lv = (t, k) => t.menu === "foodcourt" ? "B1" : "Level " + (1 + k % 3);
@@ -383,7 +423,7 @@
 
   // ---------------------------------------------------------------- map
   const FILTERS = { all: "All", shops: "Shops", races: "Races", homes: "Homes", services: "Services", sights: "Sights", gangs: "Gangs" };
-  const cat = v => v.gang ? "gangs" : v.via || v.points ? "races" : ({ clothes: "shops", guns: "shops", spray: "shops", dealer: "shops", food: "shops", mart: "shops", property: "homes", safehouse: "homes", hospital: "services", police: "services", dispatch: "services", landmark: "sights", mall: "shops", mosque: "sights" })[v.service];
+  const cat = v => v.gang ? "gangs" : v.via || v.points ? "races" : ({ clothes: "shops", guns: "shops", spray: "shops", dealer: "shops", food: "shops", mart: "shops", property: "homes", safehouse: "homes", hospital: "services", police: "services", dispatch: "services", landmark: "sights", mall: "shops", mosque: "sights", casino: "shops" })[v.service];
   function mapMenu() {
     const pb = G.worldPos();
     mapState = mapState || { cx: pb.x, cy: pb.y, units: 22, sel: null, filter: "all" };

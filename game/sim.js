@@ -478,6 +478,11 @@ const Game = (() => {
     if (v.service === "landmark") { notice(v.name + " · " + v.kind); return; }
     if (v.service === "mosque") { notice(v.name + " · a place of prayer"); return; }
     if (v.service === "mall") { enterMall(v); return; }
+    if (v.service === "casino") {
+      if (p.car) { notice("Valet only — park up and walk in"); return; }
+      if (typeof Gangs !== "undefined" && Gangs.war("giorno") >= 1) { notice("Security: \"The Family doesn't want your money. Walk away.\""); return; }
+      if ((S.casinoBan || 0) > S.elapsed) { notice("Security won't let you back in today"); return; }
+    }
     if (v.service === "spray") {
       if (!p.car) { notice("Drive a car into the spray bay"); return; }
       if (p.car.M.bike || p.car.model === "bus" || p.car.model === "hauler") { notice("We can't fit that in the bay"); return; }
@@ -488,6 +493,93 @@ const Game = (() => {
     S.venue = v;
     setMode("shop");
     emit("shop", v);
+  }
+  // ---------------------------------------------------------------- the Giorno Grand Casino (the house always wins, and the Family takes it)
+  const SLOT = ["7", "BAR", "★", "♦", "♥", "♣"], SLOT_W = [1, 2, 3, 4, 4, 4], SLOT_PAY = [100, 30, 15, 8, 8, 8];
+  const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+  const MAX_BET = 1000;
+  function canBet(bet) {
+    if ((S.casinoBan || 0) > S.elapsed) { notice("Security won't let you back in today"); return false; }
+    if (!(bet > 0) || bet > MAX_BET) return false;
+    if (p.cash < bet) { notice("Not enough cash"); emit("deny"); return false; }
+    return true;
+  }
+  function settle(bet, win, prepaid = false) { // pay out, and the Family watches winners
+    p.cash += prepaid ? win : win - bet;
+    const net = win - bet;
+    if (net > 0) emit("cash", net); else if (net < 0) emit("spend", -net);
+    S.stats.casino = (S.stats.casino || 0) + net;
+    S.casinoNet = (S.casinoNet || 0) + net;
+    if (typeof Gangs !== "undefined") Gangs.take(-net, "casino");
+    if (typeof Log !== "undefined" && Math.abs(net) >= 500) Log.event("CASINO", (net > 0 ? "won $" : "lost $") + Math.abs(net) + " · session " + S.casinoNet);
+    if (S.casinoNet > 20000) {
+      S.casinoBan = S.elapsed + 24 * 60; S.casinoNet = 0;
+      notice("Two men in suits walk you to the door. The Family doesn't like big winners.");
+      emit("casinoBan");
+    } else if (S.casinoNet > 8000 && !S.casinoWarned) { S.casinoWarned = true; notice("The pit boss is watching you very closely…"); }
+  }
+  function slots(bet) {
+    if (!canBet(bet)) return null;
+    const spin = () => { let r = Math.random() * 18; for (let k = 0; k < 6; k++) { r -= SLOT_W[k]; if (r < 0) return k; } return 5; };
+    const r = [spin(), spin(), spin()];
+    const three = r[0] === r[1] && r[1] === r[2], pair = !three && (r[0] === r[1] || r[1] === r[2] || r[0] === r[2]);
+    const mult = three ? SLOT_PAY[r[0]] : pair ? 1 : 0;
+    settle(bet, bet * mult);
+    return { reels: r.map(k => SLOT[k]), mult, win: bet * mult };
+  }
+  function roulette(bet, pick) { // pick: red, black, odd, even, low, high, or a number 0–36
+    if (!canBet(bet)) return null;
+    const n = Math.floor(Math.random() * 37), color = n === 0 ? "green" : RED.has(n) ? "red" : "black";
+    let win = 0;
+    if (typeof pick === "number") win = pick === n ? bet * 36 : 0;
+    else if (n !== 0) {
+      const hit = pick === "red" || pick === "black" ? color === pick : pick === "odd" ? n % 2 === 1 : pick === "even" ? n % 2 === 0 : pick === "low" ? n <= 18 : n >= 19;
+      if (hit) win = bet * 2;
+    }
+    settle(bet, win);
+    return { n, color, win, pick };
+  }
+  const card = () => 1 + Math.floor(Math.random() * 13);
+  const handVal = h => { let t = 0, aces = 0; for (const c of h) { t += c === 1 ? 11 : Math.min(10, c); if (c === 1) aces++; } while (t > 21 && aces--) t -= 10; return t; };
+  function bjDeal(bet) {
+    if (S.bj && !S.bj.done) return S.bj;
+    if (!canBet(bet)) return null;
+    p.cash -= bet;
+    S.bj = { bet, you: [card(), card()], dealer: [card(), card()], done: false, msg: "", win: 0 };
+    if (handVal(S.bj.you) === 21) return bjStand();
+    return S.bj;
+  }
+  function bjHit() {
+    const b = S.bj;
+    if (!b || b.done) return b;
+    b.you.push(card());
+    if (handVal(b.you) > 21) { b.done = true; b.msg = "Bust"; settle(b.bet, 0, true); }
+    else if (handVal(b.you) === 21) return bjStand();
+    return b;
+  }
+  function bjDouble() {
+    const b = S.bj;
+    if (!b || b.done || b.you.length !== 2 || p.cash < b.bet) return b;
+    p.cash -= b.bet; b.bet *= 2; b.you.push(card());
+    if (handVal(b.you) > 21) { b.done = true; b.msg = "Bust"; settle(b.bet, 0, true); return b; }
+    return bjStand();
+  }
+  function bjStand() {
+    const b = S.bj;
+    if (!b || b.done) return b;
+    const y = handVal(b.you), natural = y === 21 && b.you.length === 2;
+    if (!natural) while (handVal(b.dealer) < 17) b.dealer.push(card());
+    const d = handVal(b.dealer), dNatural = d === 21 && b.dealer.length === 2;
+    let win = 0;
+    if (natural && !dNatural) { win = Math.floor(b.bet * 2.5); b.msg = "Blackjack!"; }
+    else if (natural && dNatural) { win = b.bet; b.msg = "Push"; }
+    else if (d > 21) { win = b.bet * 2; b.msg = "Dealer busts — you win"; }
+    else if (y > d) { win = b.bet * 2; b.msg = "You win"; }
+    else if (y === d) { win = b.bet; b.msg = "Push"; }
+    else b.msg = "Dealer wins";
+    b.win = win; b.done = true;
+    settle(b.bet, win, true);
+    return b;
   }
   // ---------------------------------------------------------------- the Giorno Family's reach: dirty cops and car bombs
   function mobStep(dt) {
@@ -726,6 +818,7 @@ const Game = (() => {
     if (!canRob()) { notice("You need a gun to rob the register"); return false; }
     if ((S.robbed[v.id] || -999) > S.elapsed - 300) { notice("The register is empty — come back later"); return false; }
     S.robbed[v.id] = S.elapsed;
+    if (typeof Gangs !== "undefined" && Gangs.ownerAt(v.x, v.y) === "giorno") { Gangs.addHeat("giorno", 18); notice("That store pays the Giorno Family for protection. They'll remember this."); }
     const n = 250 + Math.floor(E.rand() * 450);
     p.cash += n;
     S.venue = null;
@@ -1194,7 +1287,8 @@ const Game = (() => {
     waypoint, travel, gps, cancelRace, setWanted, nearVenue, nearRace, nearestVehicle, garageSpot, startRace,
     owned, enterMall, leaveMall, insideHint, worldPos, snap,
     pay: (n, why) => { p.cash += n; emit("cash", n); if (why) notice(why + " · +$" + n.toLocaleString()); },
-    respawnNow: () => { if (p.dead) respawn(); }
+    respawnNow: () => { if (p.dead) respawn(); },
+    casino: { slots, roulette, bjDeal, bjHit, bjStand, bjDouble, handVal, MAX_BET, get bj() { return S.bj; } }
   };
   E.bind(api);
   if (!load()) newGame();

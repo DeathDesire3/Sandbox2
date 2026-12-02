@@ -66,7 +66,7 @@ Then open **http://localhost:8000**. From a phone on the same Wi-Fi, use your co
   - They mug, carjack, shoot bystanders and fight over territory.
   - Kill their members and they declare war and hunt you down.
   - Named bosses carry police bounties.
-  - The Giorno Family has the cops on its payroll, a Godfather nobody can find, disguised hitmen and car bombs.
+  - The Giorno Family has the cops on its payroll, a Godfather nobody can find, disguised hitmen and car bombs. It runs the **Giorno Grand Casino** (slots, roulette, blackjack) and collects protection money from the shops in its turf, which you can watch happen (or interrupt).
   - Pause → **Gang file** for the police intel; the map's **Gangs** tab and **Turfs** button show the territory.
 - **Landmarks.** Five mosques around the city, plus the stadium, botanical gardens, drive-in, Sundown Tower and the pier.
 - **Races.** Eleven race circles. Stop in one to trigger a letterbox flyover cutscene and a 3-2-1 countdown, then race three AI rivals for cash. Routes run through the city, across the bridges, along Ocean Drive, around the Beltway, through the forest and desert, down the airfield drag strip, and on a cross-county Grand Tour.

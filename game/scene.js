@@ -36,6 +36,7 @@ const Scene = (() => {
       case "plane": R(-5, -1, 10, 2); R(-1, -5, 2, 10); R(-5, -3, 1.5, 6); break;
       case "fuel": R(-4, -4, 6, 9); R(2, -2, 2, 1); R(3, -2, 1, 5); break;
       case "unknown": ctx.font = "bold 11px monospace"; ctx.textAlign = "center"; ctx.fillText("?", 0, 4); ctx.textAlign = "left"; break;
+      case "dice": R(-5, -5, 10, 10); ctx.fillStyle = "#24312a"; for (const [a, b] of [[-2.6, -2.6], [2.6, 2.6], [0, 0], [2.6, -2.6], [-2.6, 2.6]]) { ctx.beginPath(); ctx.arc(a, b, 1.1, 0, 7); ctx.fill(); } break;
       case "skull": ctx.beginPath(); ctx.arc(0, -1, 4.6, 0, 7); ctx.fill(); R(-2.6, 2, 5.2, 3.4); ctx.fillStyle = "#24312a"; ctx.beginPath(); ctx.arc(-1.8, -1.2, 1.3, 0, 7); ctx.arc(1.8, -1.2, 1.3, 0, 7); ctx.fill(); R(-.5, 1, 1, 1.4); R(-1.5, 4, .8, 1.4); R(.7, 4, .8, 1.4); break;
       case "mosque": ctx.beginPath(); ctx.arc(-1, 0, 3.8, Math.PI, 0); ctx.fill(); R(-5, 0, 8, 5); R(4, -5, 1.6, 10); R(3.6, -5.5, 2.4, 1.2); ctx.fillStyle = "#394a3f"; R(-2, 2, 2, 3); break;
       case "mall": R(-5, -4, 10, 2); R(-4.5, -2, 9, 7); ctx.fillStyle = "#394a3f"; R(-1, 1, 2, 4); R(-3.5, -1, 2, 2); R(1.5, -1, 2, 2); break;

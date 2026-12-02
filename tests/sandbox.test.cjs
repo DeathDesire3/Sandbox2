@@ -404,3 +404,51 @@ test("the Giorno Family: police on the payroll, a hidden Godfather, hitmen and c
   assert.ok(car.dead || car.burn > 0, "the car went up");
   assert.equal(game.p.dead, false, "you got out in time");
 });
+
+test("the Giorno Grand Casino: slots, roulette and blackjack, the house edge feeds the Family, big winners get shown out", () => {
+  const { game, world, gangs, visit } = start();
+  game.p.cash = 5000;
+  visit("casino");
+  assert.equal(game.mode, "shop", "walked in");
+  const C = game.casino;
+  const cash0 = game.p.cash;
+  const r = C.slots(100);
+  assert.equal(r.reels.length, 3);
+  assert.equal(game.p.cash, cash0 - 100 + r.win);
+  const rl = C.roulette(100, "red");
+  assert.ok(rl.n >= 0 && rl.n <= 36 && (rl.win === 0 || rl.win === 200));
+  let b = C.bjDeal(100);
+  while (!b.done && C.handVal(b.you) < 17) b = C.bjHit();
+  if (!b.done) b = C.bjStand();
+  assert.ok(b.done && b.msg);
+  assert.ok(C.slots(5000) === null, "max bet $1,000");
+  // over many spins the house wins, and the Family takes it
+  let net = 0;
+  for (let k = 0; k < 3000; k++) { game.p.cash = 5000; const s = C.roulette(100, "black"); net += s.win - 100; }
+  assert.ok(net < 0, "house edge");
+  assert.ok(gangs.report().find(g => g.id === "giorno").take.casino > 0);
+  // a big winner gets walked out
+  game.S.casinoNet = 19950; game.p.cash = 5000;
+  for (let k = 0; k < 400 && !(game.S.casinoBan > game.S.elapsed); k++) { game.S.casinoNet = 19950; game.p.cash = 5000; C.slots(1000); }
+  assert.ok(game.S.casinoBan > game.S.elapsed, "banned for the day after winning big");
+  assert.equal(C.slots(10), null);
+  // at war with the Family, security won't let you in
+  game.closeShop(); game.S.casinoBan = 0; gangs.addHeat("giorno", 30);
+  visit("casino");
+  assert.notEqual(game.mode, "shop");
+});
+
+test("Giorno collectors shake down shops in their turf, and the take shows in the police file", () => {
+  const { game, world, ent, gangs, step } = start();
+  game.S.noCops = true;
+  const sp = world.roadSpot(126 * world.B, 100 * world.B);
+  let jobSeen = false;
+  for (let k = 0; k < 60 * 300 && gangs.report().find(g => g.id === "giorno").take.protection === 0; k++) {
+    game.p.x = sp.x + 40; game.p.y = sp.y; game.p.hp = 100; step(1);
+    if (ent.peds.some(p => p.job)) jobSeen = true;
+  }
+  assert.ok(jobSeen, "collectors came");
+  const take = gangs.report().find(g => g.id === "giorno").take.protection;
+  // either someone paid, or every owner so far refused and got hurt for it
+  assert.ok(take > 0 || ent.peds.some(p => p.keeper));
+});

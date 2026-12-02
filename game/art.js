@@ -43,7 +43,7 @@ const Art = (() => {
   }
 
   const GROUND = { city: "#b6ab91", town: "#b5ab8b", forest: "#859263", desert: "#d5b884", beach: "#e4d2a2", airport: "#a39e8c", ocean: "#4d8f98" };
-  const GK = { lot: "#96968a", plaza: "#c7bda6", lawn: "#91a06e", yard: "#a29b88", drive: "#aaa493", path: "#cdbf9f", dirt: "#b39d76", garage: "#59605c", bay: "#4f5c5a", showfloor: "#d9d6cb", range: "#8d8a74", pitch: "#6f9757", flowers: "#6a8659", court: "#4f7f8a", canopy: "#dcd5c3", sand: "#e0cc9a" };
+  const GK = { lot: "#96968a", plaza: "#c7bda6", lawn: "#91a06e", yard: "#a29b88", drive: "#aaa493", path: "#cdbf9f", dirt: "#b39d76", garage: "#59605c", bay: "#4f5c5a", showfloor: "#d9d6cb", range: "#8d8a74", pitch: "#6f9757", flowers: "#6a8659", court: "#4f7f8a", canopy: "#dcd5c3", sand: "#e0cc9a", carpet: "#8a1f2b" };
   const ASPHALT = "#666966";
 
   // ---------------------------------------------------------------- vegetation & props
@@ -182,6 +182,17 @@ const Art = (() => {
       case "pool": case "pond": {
         if (style === "pool") { rect(c, x - 3, y - 3, w + 6, h + 6, "#e1dccb"); rect(c, x, y, w, h, "#4f9fa3"); rect(c, x + 2, y + 2, w - 4, h - 4, "#6fc0bd"); for (let k = 0; k < w * h / 120; k++) rect(c, x + 4 + rnd(k) * (w - 10), y + 4 + rnd(k + 50) * (h - 8), 6, 1, "#b1ded0"); }
         else { ellipse(c, x + w / 2, y + h / 2, w / 2 + 3, h / 2 + 3, "#7b8a5a"); ellipse(c, x + w / 2, y + h / 2, w / 2, h / 2, "#5b9aa3"); ellipse(c, x + w / 2 - 6, y + h / 2 - 4, w / 3, h / 4, "#6fb0b4"); }
+        return;
+      }
+      case "casino": { // burgundy palace with a gold roof, marquee bulbs and a big neon sign
+        rect(c, x + 8, y + 8, w, h, "#2a2a2233");
+        rect(c, x - 1, y - 1, w + 2, h + 2, "#3a1418"); rect(c, x, y, w, h, "#7a1f2b");
+        rect(c, x + 6, y + 6, w - 12, h - 12, "#c9a24a"); rect(c, x + 10, y + 10, w - 20, h - 20, "#a8822e");
+        for (let k = x + 14; k < x + w - 14; k += 22) rect(c, k, y + 10, 2, h - 20, "#c9a24a");
+        ellipse(c, x + w / 2, y + h * .42, Math.min(w, h) * .2, Math.min(w, h) * .2, "#e6c76a"); ellipse(c, x + w / 2 - 6, y + h * .42 - 6, Math.min(w, h) * .08, Math.min(w, h) * .08, "#fff0b0");
+        for (let k = x + 4; k < x + w - 2; k += 9) { rect(c, k, y + 2, 3, 3, "#fff3b0"); rect(c, k, y + h - 5, 3, 3, "#fff3b0"); }
+        for (let k = y + 4; k < y + h - 2; k += 9) { rect(c, x + 2, k, 3, 3, "#fff3b0"); rect(c, x + w - 5, k, 3, 3, "#fff3b0"); }
+        rect(c, x + w / 2 - 70, y + h - 30, 140, 22, "#1a0d10"); label(c, "♠ CASINO ♦", x + w / 2, y + h - 14, 13, "#ffd76a");
         return;
       }
       case "mosque": { // white prayer hall with a big central dome and four small ones

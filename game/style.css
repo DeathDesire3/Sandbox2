@@ -291,3 +291,19 @@ body.driving #stickZone::after { content: "STEER"; }
 .feed time { font: 700 11px monospace; opacity: .6; margin-right: 8px; }
 .zoom button.on { background: #f0a86a; color: #1d2621; }
 .sheet p.sealed { font: 700 11px/1.4 monospace; color: #d9b45f; background: #00000033; border: 1px dashed #d9b45f66; border-radius: 6px; padding: 6px 8px; opacity: 1; }
+
+/* casino */
+.casino { background: radial-gradient(ellipse at center, #1f5a3a 0%, #143a26 100%); border: 2px solid #c9a24a; border-radius: 12px; padding: 12px; margin: 10px 0; text-align: center; }
+.casino .result { font: 700 14px monospace; color: #ffd76a; margin: 8px 0; }
+.reels { display: flex; justify-content: center; gap: 8px; }
+.reel { width: 64px; height: 64px; display: grid; place-items: center; font: 800 24px monospace; background: #f6f1e4; color: #24312a; border: 3px solid #c9a24a; border-radius: 8px; }
+.reel.seven { color: #c8323a; }
+.wheel { width: 84px; height: 84px; margin: 0 auto; display: grid; place-items: center; border-radius: 50%; font: 800 28px monospace; background: #333; color: #fff; border: 5px solid #c9a24a; }
+.wheel.red { background: #b3242c; } .wheel.black { background: #1a1a1d; } .wheel.green { background: #1f7a3a; }
+.bjrow { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+.bjrow small { width: 100%; font: 700 12px monospace; color: #d9e6dc; }
+.pcard { display: inline-grid; place-items: center; width: 42px; height: 58px; background: #fbf8f0; color: #1d2621; border-radius: 6px; font: 800 16px monospace; box-shadow: 0 2px 4px #0006; }
+.pcard.red { color: #c8323a; } .pcard.back { background: repeating-linear-gradient(45deg, #7a1f2b 0 6px, #5a141e 6px 12px); color: #ffd76a; }
+.chips button.on { background: #c9a24a; color: #1d2621; }
+#rlNum { width: 80px; }
+.casino .actions { justify-content: center; }

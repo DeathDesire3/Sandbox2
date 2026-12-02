@@ -10,7 +10,7 @@ const Ent = (() => {
   const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
   const vehicles = [], peds = [], projectiles = [], fx = [], decals = [], tracers = [];
   const takenParked = new Set(), spawnedParked = new Set();
-  let G = null, heli = null, spawnTimer = 0, parkTimer = 0, gangTimer = 0, raidT = 40, hitT = 20;
+  let G = null, heli = null, spawnTimer = 0, parkTimer = 0, gangTimer = 0, raidT = 40, hitT = 20, racketT = 25;
   const squadT = {};
   const GANGS_ON = () => typeof Gangs !== "undefined";
 
@@ -690,6 +690,7 @@ const Ent = (() => {
         if (p.state === "hang" && !p.notable && !p.guard && !Gangs.isMafia(p.gang) && !(G.S && G.S.inside)) { p.crimeT -= dt; if (p.crimeT <= 0) startCrime(p); }
         break;
       }
+      case "collect": racketStep(p, dt); break;
       case "raid": {
         const t = p.raidTo;
         if (!t || hyp(t.x - p.x, t.y - p.y) < 20) { p.state = "hang"; p.home = { x: p.x, y: p.y }; break; }
@@ -790,9 +791,87 @@ const Ent = (() => {
       const g = Gangs.ownerAt(v.x, v.y);
       if (g && rand() < .14) { const d0 = Gangs.GANGS[g]; v.gang = g; v.color = d0.carColor; v.npcLook = Gangs.look(g, rand, D.randomLook(rand)); v.npcArmed = Gangs.gun(g, rand); }
     }
+    // the Family collects protection money from the shops in its turf
+    racketT -= .8;
+    if (racketT <= 0) { racketT = 60 + rand() * 70; startRacket(px, py); }
     // turf wars: a rival crew raids the block you're on
     raidT -= .8;
     if (raidT <= 0) { raidT = 55 + rand() * 70; borderRaid(px, py); }
+  }
+  const RACKET_NAMES = ["Rossi's Trattoria", "the Lucky Dragon Bar", "Golden Mile Jewellers", "Vito's Barbershop", "the Sapphire Lounge", "Marlowe Dry Cleaners", "Bella Notte Bakery", "the Corner Deli", "Uptown Pawn & Gold", "Club Velvet", "the Harbor Grill", "Sal's Shoe Repair"];
+  function startRacket(px, py) {
+    const mob = Gangs.IDS.find(g => Gangs.isMafia(g));
+    if (!mob || Gangs.ownerAt(px, py) !== mob || peds.some(p => p.job && !p.dead)) return;
+    const shops = []; // storefronts with a sign, and the Family's turf venues, a short walk from you
+    W.eachLotNear(px, py, G.viewR * 1.3, G.viewR * 1.3, L => {
+      for (const b of L.buildings) if (b.sign && b.sign.length < 16 && b.sign !== "CASINO") {
+        const x = b.x + b.w / 2, y = b.y + b.h + 10, d = hyp(x - px, y - py);
+        if (d > 140 && d < G.viewR * 1.2 && !W.blocked(x, y, 5) && W.roadAt(x, y + 44) && Gangs.ownerAt(x, y) === mob) shops.push({ x, y, name: b.sign.charAt(0) + b.sign.slice(1).toLowerCase() });
+      }
+    });
+    if (shops.length < 3) W.eachLotNear(px, py, G.viewR * 1.2, G.viewR * 1.2, L => { // any frontage: a bar, a trattoria, a jeweller…
+      for (const b of L.buildings) {
+        if (b.w < 40 || b.h < 40) continue;
+        const x = b.x + b.w / 2, y = b.y + b.h + 10, d = hyp(x - px, y - py);
+        if (d > 140 && d < G.viewR * 1.15 && !W.blocked(x, y, 5) && W.roadAt(x, y + 44) && Gangs.ownerAt(x, y) === mob) shops.push({ x, y, name: RACKET_NAMES[Math.floor(W.hash(Math.floor(b.x), Math.floor(b.y), 77) * RACKET_NAMES.length)] });
+      }
+    });
+    for (const v of W.places) if (["food", "mart", "clothes", "guns", "spray", "dealer"].includes(v.service) && Gangs.ownerAt(v.x, v.y) === mob) { const d = hyp(v.x - px, v.y - py); if (d > 140 && d < G.viewR * 1.3) shops.push({ x: v.x, y: v.y + 6, name: v.name }); }
+    if (!shops.length) return;
+    const shop = W.pick(shops, rand());
+    // start at the street corner nearest the shop, then follow the sidewalk to its door
+    let walk = null;
+    for (let k = 4; k < 40 && !walk; k += 2) if (!W.blocked(shop.x, shop.y + k, 5) && W.blocked(shop.x, shop.y + k + 8, 5) === false && W.roadAt(shop.x, shop.y + k + 14)) walk = { x: shop.x, y: shop.y + k };
+    walk = walk || { x: shop.x, y: shop.y + 16 };
+    const at = cornerNear(shop.x, walk.y + 30, 2);
+    if (!at || hyp(at.x - px, at.y - py) < 120) return;
+    const job = { shop, walk, phase: "walk", t: 0, walkT: 0, amount: 150 + Math.floor(rand() * 450), crew: [] };
+    for (let k = 0; k < 2; k++) job.crew.push(spawnGangster(mob, at.x + k * 14, at.y, { state: "collect", job, armed: "pistol", hp: 70 }));
+  }
+  function racketStep(p, dt) { // one of the collectors: walk up, shake down, leave with the envelope
+    const job = p.job, shop = job.shop, lead = job.crew.find(c => !c.dead) === p;
+    if (job.phase === "walk") {
+      job.walkT += lead ? dt : 0;
+      if (job.walkT > 30) { job.phase = "leave"; return; } // couldn't get there: give up
+      if (!p.onWalk) { if (moveTo(p, job.walk.x + (lead ? -10 : 12), job.walk.y, 46, dt) < 6) p.onWalk = true; p.running = false; return; }
+      const d = moveTo(p, shop.x + (lead ? -10 : 12), shop.y + 6, 46, dt); p.running = false;
+      if (d < 8 && lead) {
+        job.phase = "talk"; job.t = 3.5;
+        job.keeper = spawnPed(shop.x, shop.y - 2, { state: "stand", timer: 99, keeper: true });
+        job.keeper.a = Math.PI / 2;
+        if (nearPlayer(p, 650)) G.emit("notice", "Giorno collectors are leaning on " + shop.name + " for protection money");
+      }
+      return;
+    }
+    const k = job.keeper;
+    if (job.phase === "talk") {
+      if (k && !k.dead) p.a = Math.atan2(k.y - p.y, k.x - p.x);
+      p.moving = false;
+      if (!lead) return;
+      job.t -= dt;
+      if (job.t > 0) return;
+      if (!k || k.dead) { job.phase = "leave"; return; }
+      if (rand() < .78) { // pays up
+        p.bag = job.amount; job.paid = true;
+        k.state = "flee"; k.timer = .8; k.leave = 1; k.threat = p;
+        Gangs.take(job.amount, "protection");
+        if (nearPlayer(p, 650)) G.emit("notice", shop.name + " paid the Family $" + job.amount);
+      } else { // refuses: a beating and a broken window
+        for (const c of job.crew) { c.punch = .25; }
+        damagePed(k, 18, "gang:" + p.gang, p.a, 80);
+        if (!k.dead) { k.state = "flee"; k.timer = 8; k.threat = p; }
+        fire({ x: p.x, y: p.y, ped: p, gang: p.gang }, "pistol", -Math.PI / 2);
+        scare(shop.x, shop.y, 260, p);
+        Gangs.crime(p.gang, "robbery", shop.x, shop.y, true);
+        if (nearPlayer(p, 650)) G.emit("notice", "The owner of " + shop.name + " refused to pay. Bad idea.");
+      }
+      job.phase = "leave";
+      return;
+    }
+    // leave: walk off, away from you, and vanish out of sight
+    const pl = G.p.car || G.p, away = Math.atan2(p.y - pl.y, p.x - pl.x);
+    moveTo(p, p.x + Math.cos(away) * 60, p.y + Math.sin(away) * 60, 50, dt);
+    if (hyp(p.x - pl.x, p.y - pl.y) > G.viewR + 120) p.removeMe = true;
   }
   function borderRaid(px, py) {
     const def = Gangs.ownerAt(px, py);
@@ -976,7 +1055,8 @@ const Ent = (() => {
     if (p.hp <= 0) {
       p.dead = true; p.timer = 0; p.moving = false; p.state = "dead";
       decals.push({ kind: "blood", x: p.x, y: p.y, r: 6 + rand() * 5, t: 0 });
-      if (p.gang && G) G.dropCash(p.x, p.y, 40 + Math.floor(rand() * (p.notable ? 600 : 160)));
+      if (p.gang && G) G.dropCash(p.x, p.y, 40 + Math.floor(rand() * (p.notable ? 600 : 160)) + (p.bag || 0));
+      if (p.bag && G) G.emit("notice", "The Family's protection money is on the pavement ($" + p.bag + ")");
       else if (rand() < .55 && G) G.dropCash(p.x, p.y, 10 + Math.floor(rand() * 60));
       if (by === "player" && G) G.crime(p.cop ? "killcop" : p.gang ? (Gangs.isMafia(p.gang) ? "killmob" : "killgang") : "killped", p.x, p.y);
       if (GANGS_ON()) {

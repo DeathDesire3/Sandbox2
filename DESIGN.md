@@ -138,6 +138,9 @@ Everything below runs headless in `game/sim.js` and `game/entities.js` and is te
   - War on you is never announced openly: there's word on the street, then disguised hitmen (random civilian clothes, no ring or radar dot until they draw at about 70 units), 1–2 at a time.
   - At level 2+, the car you left parked for 40+ s may be rigged with a car bomb (35% when you get in): 3.6 s of speeding-up beeps, then it blows.
   - Squads come only at a blood feud.
+  - **Money:** the **Giorno Grand Casino** in Downtown (128,90): burgundy and gold palace, red carpet, fountains, valet supercars. Inside are slots (weighted reels, ~15% house edge; pairs return the bet, triples pay 8×–100×), roulette (single zero; even-money bets or 36× on a number) and blackjack (dealer stands on 17, 3:2 naturals, double down). Max bet $1,000. Losses feed the Family's take and strength. Up $8k in a session and the pit boss watches you; up $20k and you're walked out for a game day. You can't get in while at war with the Family, or in a car. The Godfather sometimes holds court outside (4th hiding spot).
+  - **Protection rackets:** every 60–130 s while you're in Family turf, two collectors walk the sidewalk to a storefront (a sign building, a Family-turf venue, or any frontage with a name like "Rossi's Trattoria"). The owner steps out: 78% pay $150–600 (it goes to the Family's take), the rest refuse and get beaten, with a shot fired. Kill a collector to drop the envelope with his cash. Robbing a register in Family turf adds 18 heat ("That store pays the Giorno Family for protection").
+  - The Gang file lists the Family's fronts and estimated take (casino and protection).
 
 ### Time and lighting
 The game clock runs 1 real second = 1 game minute. Night falls from 19:30 to 06:00. Street lamps, venue signs, headlights, tail lights, neon underglow and the police searchlight light up the darkness overlay.

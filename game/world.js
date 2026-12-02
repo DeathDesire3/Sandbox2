@@ -163,6 +163,8 @@ const World = (() => {
     V("marinasq", "Marina Square", "Shopping mall", "mall", "mall", "#d3b8f0", 158, 152, { span: 2, tenants: [SHOPS.threadline, SHOPS.basics, court("Seaside Food Court"), SHOPS.kopi, SHOPS.pharmacy, SHOPS.gear] }),
     V("hawkerw", "Boon Lay Hawker Centre", "Hawker centre", "food", "food", "#ffc27a", 83, 128, { menu: "hawker" }),
     V("hawkere", "Tannery Hawker Centre", "Hawker centre", "food", "food", "#ffc27a", 170, 122, { menu: "hawker" }),
+    // the Giorno Family's casino (slots, roulette, blackjack)
+    V("casino", "Giorno Grand Casino", "Casino · Giorno Family", "casino", "dice", "#d9b45f", 128, 90, { span: 2 }),
     // mosques around the city
     V("masjid1", "Masjid Al-Falah", "Mosque", "mosque", "mosque", "#bfe3c9", 80, 108, { span: 2, dome: "#d9b44a" }),
     V("masjid2", "Masjid An-Nur", "Mosque", "mosque", "mosque", "#bfe3c9", 114, 120, { span: 2, dome: "#4e8a62" }),
@@ -1226,6 +1228,16 @@ const World = (() => {
       gnd(x, y, w, hh, "lot");
       bld(x + 10, y + 10, w - 20, hh * .5, "precinct", { floors: 4, roof: "#9aa3ab", sign: "POLICE" });
       for (let k = 0; k < 3; k++) car(x + 30 + k * 40, y + hh * .5 + 50, -Math.PI / 2, "police");
+    } else if (S === "casino") {
+      gnd(x, y, w, hh, "plaza");
+      const bh = hh * .56;
+      bld(x + 20, y + 16, w - 40, bh, "casino", { floors: 6, sign: "CASINO" });
+      gnd(x + w / 2 - 22, y + 16 + bh, 44, front - (y + 16 + bh) - 8, "carpet");
+      prop(x + w / 2 - 90, y + 16 + bh + 50, "fountain"); prop(x + w / 2 + 90, y + 16 + bh + 50, "fountain");
+      for (const fx of [.08, .92]) for (const fy of [.25, .5]) prop(x + w * fx, y + hh * fy, "palm");
+      parkingRow(x + 24, front - 44, w * .3, -Math.PI / 2, 9, .85);
+      parkingRow(x + w * .66, front - 44, w * .3, -Math.PI / 2, 9, .85);
+      car(x + w / 2 - 50, y + 16 + bh + 18, 0, "phantom"); car(x + w / 2 + 50, y + 16 + bh + 18, Math.PI, "velo");
     } else if (S === "mall") {
       gnd(x, y, w, hh, "plaza");
       const bh = hh * .55;
