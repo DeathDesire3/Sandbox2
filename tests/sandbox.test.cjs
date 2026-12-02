@@ -28,12 +28,12 @@ test("the map grows east from the map file: the Redrock Range, the Strait, and o
   const { world } = start();
   const B = world.B, count = {};
   for (let i = 256; i < world.cols; i++) for (let j = 0; j < world.rows; j++) { const r = world.region(i, j); count[r] = (count[r] || 0) + 1; }
-  assert.ok(count.mountain > 3000 && count.plain > 15000, "mountains and the east plain");
+  assert.ok(count.mountain > 3000 && count.plain > 5000 && count.city > 8000, "mountains, the east plain and Marina City");
   // the Strait splits the county from top to bottom and joins the sea
   for (let y = 2; y < 200; y += 6) assert.ok(world.water(305 * B, y * B), "strait at " + y);
   assert.equal(world.district(305 * B, 80 * B), "The Strait");
   assert.ok(!world.water(320 * B, 150 * B) && !world.water(280 * B, 120 * B), "land on both sides");
-  assert.ok(world.coastY(380 * B) > world.coastY(200 * B) + 20 * B, "the east shore reaches further south");
+  assert.ok(world.coastY(380 * B) > world.coastY(200 * B) + 15 * B, "the east shore reaches further south");
   // the range is high along its spine and falls away to the desert; crags block the peaks
   assert.ok(world.elev(286 * B, 80 * B) > world.elev(268 * B, 80 * B));
   assert.equal(world.elev(240 * B, 80 * B), 0);
@@ -43,7 +43,7 @@ test("the map grows east from the map file: the Redrock Range, the Strait, and o
   assert.ok(crags > 60, "crags: " + crags);
   assert.equal(world.district(286 * B, 80 * B), "Redrock Range");
   assert.equal(world.area(380 * B, 60 * B), "EAST OF THE STRAIT");
-  assert.equal(world.district(380 * B, (world.coastY(380 * B) / B - 1) * B), "East Coast");
+  assert.equal(world.district(300 * B, 40 * B), "The Strait");
   // the country roads come from the map file
   for (const r of world.MAP.roads) assert.ok(world.polys.some(p => p.name === r.name), r.name);
   assert.ok(world.LABELS.some(l => l[0] === "MARINA CITY"));
@@ -74,6 +74,44 @@ test("the link: expressway, Redrock Tunnel and Strait Bridge reach the east; Coa
   // the races from before the link still use only the original roads
   for (const rc of world.races.filter(r => !r.newRoads)) for (const q of world.raceRoute(rc).points) assert.ok(!world.tunnelAt(q.x, q.y) || world.tunnelAt(q.x, q.y).d > 200, rc.id);
   assert.ok(world.SIGNS.length >= 4);
+});
+
+test("Marina City: districts, its own street grids, lights, a roundabout, turned buildings, traffic and people", () => {
+  const { game, world, ent } = start();
+  const B = world.B, L = (x, y) => [(318 + x) * B, (96 + y) * B];
+  // districts by name, and the city is "city"
+  for (const [x, y, name] of [[54, 70, "Chinatown"], [74, 66, "Raffles Place"], [18, 68, "Tiong Bahru"], [30, 28, "Orchard"], [72, 46, "Civic District"], [20, 91, "Keppel Harbour"]]) {
+    const [px, py] = L(x, y);
+    assert.equal(world.region(Math.floor(px / B), Math.floor(py / B)), "city", name);
+    assert.equal(world.cityDistrict(Math.floor(px / B), Math.floor(py / B)).name, name);
+  }
+  assert.equal(world.area(...L(54, 70)), "MARINA CITY");
+  // water: Marina Bay, the river, Kallang Basin, the eastern sea
+  for (const [x, y, nm] of [[100, 58, "Marina Bay"], [30, 51.2, "The River"], [104, 18, "Kallang Basin"]]) { assert.ok(world.water(...L(x, y)), nm); assert.equal(world.district(...L(x, y)), nm); }
+  assert.ok(world.water(442 * B, 100 * B), "eastern sea");
+  // the street network: many roads, every junction reachable from the Strait Bridge, lights, the fountain roundabout
+  const roads = world.polys.filter(p => p.marina), keys = new Set(roads.flatMap(p => [p.a, p.b]));
+  assert.ok(roads.length > 1200 && keys.size > 800, roads.length + " roads");
+  for (const k of [...keys].filter((k, n) => n % 25 === 0)) assert.ok(world.findPath("bridgeE", k, 400000), k + " reachable");
+  assert.ok([...world.signals.keys()].filter(k => k.startsWith("mc")).length > 20, "traffic lights");
+  assert.ok(world.miniRb.some(m => m.key.startsWith("mc") && m.plaza), "fountain roundabout");
+  for (const n of ["Orchard Road", "Shenton Way", "Nicoll Highway", "Merdeka Bridge", "Central Expressway", "Marina Coastal Tunnel", "Pagoda Street"]) assert.ok(roads.some(p => p.name === n), n);
+  // buildings are turned to their streets, and none stand on a road
+  let turned = 0, n = 0;
+  for (let j = 100; j < 188; j += 4) for (let i = 322; i < 428; i += 4) for (const b of world.lot(i, j).buildings) {
+    if (b.rot == null || !b.solid) continue; turned++;
+    if (n++ % 7) continue;
+    for (const [x, y] of world.obbCorners(b)) assert.ok(!world.polyAt(x, y, 0, true), "building clear of the road");
+    assert.ok(world.blocked(b.cx, b.cy, 2), "turned buildings are solid");
+  }
+  assert.ok(turned > 300, turned + " turned buildings");
+  // traffic and pedestrians in town
+  const sp = world.roadSpot(...L(54, 68));
+  game.p.x = sp.x; game.p.y = sp.y;
+  for (let k = 0; k < 60 * 15; k++) { game.p.hp = 100; game.tick(1 / 60); }
+  const near = o => Math.hypot(o.x - game.p.x, o.y - game.p.y) < 1500;
+  assert.ok(ent.vehicles.filter(v => v.ai && near(v)).length > 5, "traffic");
+  assert.ok(ent.peds.filter(near).length > 10, "people on the pavements");
 });
 
 test("the county is big: 448×210 blocks with an organic ~12,000-block city, forest, desert, beach and water", () => {
@@ -244,9 +282,14 @@ for (const id of ["strip", "drag", "strait"]) {
     assert.ok(game.race.phase === "count" || game.race.phase === "run");
     step(60 * 3.2);
     assert.equal(game.race.phase, "run");
-    const cps = game.race.route.checkpoints;
+    const cps = game.race.route.checkpoints, path = game.race.route.points;
+    let pi = 0;
     for (let f = 0; game.race && f < 60 * 420; f++) {
-      const v = game.p.car, cp = cps[game.race.cp];
+      // follow the route line a little ahead of the car (or the next checkpoint, if that's nearer)
+      const v = game.p.car;
+      while (pi < path.length - 1 && Math.hypot(path[pi].x - v.x, path[pi].y - v.y) < 140) pi++;
+      for (let k = pi; k < Math.min(path.length, pi + 40); k++) if (Math.hypot(path[k].x - v.x, path[k].y - v.y) < Math.hypot(path[pi].x - v.x, path[pi].y - v.y) - 40) pi = k;
+      const ck = cps[game.race.cp], cp = Math.hypot(ck.x - v.x, ck.y - v.y) < Math.hypot(path[pi].x - v.x, path[pi].y - v.y) ? ck : path[pi];
       const ang = Math.atan2(cp.y - v.y, cp.x - v.x) - v.a, turn = Math.atan2(Math.sin(ang), Math.cos(ang));
       const d = Math.hypot(cp.x - v.x, cp.y - v.y), sp = Math.hypot(v.vx, v.vy);
       const want = Math.abs(turn) > .5 ? 90 : d < 220 ? 170 : 400;

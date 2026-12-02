@@ -30,7 +30,7 @@ const MapData = {
   coast: {
     name: "Sundown Bay",
     wave: { base: 173.6, a1: 1.2, f1: .05, a2: .7, f2: .17, p2: 2 },
-    shift: [[0, 0], [296, 0], [300, 6], [306, 16], [314, 26], [340, 27.4], [380, 26], [420, 27.8], [448, 27.2]]
+    shift: [[0, 0], [296, 0], [300, 6], [306, 16], [313, 25], [319, 21.4], [340, 21.2], [380, 21.8], [410, 20.6], [430, 19], [448, 18.4]]
   },
   // lakes, channels and straits: polygons of water
   water: [
@@ -39,10 +39,13 @@ const MapData = {
       poly: [[298.4, -3], [311.6, -3], [311.2, 30], [312.6, 62], [311.1, 96], [313, 128], [311.6, 160], [313, 214], [296.6, 214], [298.2, 160], [296.7, 128], [298.6, 96], [297.3, 62], [298.5, 30]]
     }
   ],
+  // the sea east of Marina City (with the Strait, it makes the eastern land an island)
+  eastSea: { id: "eastsea", name: "Eastern Bay",
+    poly: [[434, -3], [451, -3], [451, 213], [428, 213], [431, 192], [435.5, 181], [434.5, 170], [435.2, 160], [434.2, 148], [435, 138], [434.3, 127], [435.6, 116], [434.2, 105], [435.1, 95], [433.6, 80], [435, 60], [434, 40], [435.5, 20], [434.2, 4]] },
   // named stretches of shore (the beach band along the coast); anywhere else is "Sundown Coast"
   beaches: [
     { name: "Southbank Beach", x0: 62, x1: 198 },
-    { name: "East Coast", x0: 311, x1: 448 }
+    { name: "Keppel Shore", x0: 311, x1: 448 }
   ],
 
   // ---------------------------------------------------------------- terrain regions
@@ -56,7 +59,7 @@ const MapData = {
     },
     {
       // the land east of the Strait: Marina City is built here; for now it's open country
-      id: "marina-plain", kind: "poly", region: "plain", name: "Marina Plain", area: "EAST OF THE STRAIT",
+      id: "marina-plain", kind: "poly", region: "plain", name: "Northern Plain", area: "EAST OF THE STRAIT",
       poly: [[311, -3], [451, -3], [451, 213], [311, 213]]
     }
   ],
@@ -97,7 +100,6 @@ const MapData = {
     { name: "Sundown–Marina Expressway", cls: 3, from: "redrockJ", via: [[262, 111.4], [268, 110.7]], to: "tunnelW" },
     { name: "Redrock Tunnel", cls: 3, kind: "tunnel", from: "tunnelW", via: [[280, 110.8], [287, 111.3], [292.5, 111.7]], to: "tunnelE" },
     { name: "Strait Bridge", cls: 3, kind: "bridge", from: "tunnelE", via: [[302.5, 112.7], [308.5, 113.5]], to: "bridgeE" },
-    { name: "West Coast Highway", cls: 2, from: "bridgeE", via: [[316, 120], [316.7, 132], [316.5, 145], [316.1, 157], [315.5, 165]], to: "causewayE" },
     { name: "Strait Causeway", cls: 1, kind: "causeway", from: "causewayE", via: [[308, 170.3], [302, 170.1]], to: "causewayW" },
     { name: "Coast Road", cls: 1, from: "causewayW", via: [[290, 169.8], [282, 169.5], [274.5, 168.7], [267.5, 165.8], [263, 160.5], [260.3, 151], [259.2, 139], [258.6, 127], [258.2, 119]], to: "redrockJ" }
   ],
@@ -110,11 +112,85 @@ const MapData = {
     [306, 170.2, "STRAIT CAUSEWAY"]
   ],
 
+  // ---------------------------------------------------------------- Marina City (stage 3: streets)
+  // A second city inspired by Singapore's city centre. Everything inside is in local blocks from `origin`
+  // (0–120 east, 0–100 south). Roads are drawn as lines; world.js finds every crossing and makes the
+  // junctions itself. An end can also be a junction name from the county ("bridgeE", "causewayE").
+  //   cls: 1 street, 2 main road, 3 expressway. Streets stop short of expressways; main roads cross them
+  //   at traffic lights. kind: "tunnel" / "bridge" as for the link roads.
+  marina: {
+    id: "marina", name: "Marina City", origin: [318, 96],
+    // where the city is (land inside this outline; water inside it stays water)
+    shape: [[-1.2, 1.5], [114, 1.5], [114.6, 30], [114.2, 54], [114.4, 68], [112, 76], [108, 84], [100, 89], [86, 92.5], [60, 94.5], [30, 95], [0, 95], [-1.2, 90]],
+    water: [
+      { id: "marinabay", name: "Marina Bay", poly: [[84, 56], [88, 52], [95, 50], [102, 51], [108, 54], [113, 57], [119, 57.5], [119, 64.5], [113, 65], [106, 66], [100, 65], [96, 64], [92, 62], [88, 62], [84, 60]] },
+      { id: "kallang", name: "Kallang Basin", poly: [[98.5, 13], [104, 11.5], [109.5, 13], [110.5, 15.6], [119, 15.4], [119, 21.4], [110.5, 21.2], [109.5, 25], [104, 26.4], [99.5, 23.5], [97.6, 18]] },
+      { id: "river", name: "The River", kind: "channel", halfWidth: .55,
+        path: [[-8, 47], [0, 47], [8, 48], [14, 48], [22, 53.6], [30, 51], [38, 55.6], [46, 53], [54, 56.8], [62, 55], [70, 57.6], [78, 57], [86, 58]] }
+    ],
+    // each district builds up its blocks in its own style (marinaLot in world.js) and has its own street grid: [angle°, spacing]
+    districts: [
+      { id: "orchard", name: "Orchard", style: "mall", color: "#8f8577", grid: [22, 3.4], poly: [[6, 14], [26, 16], [40, 23.5], [56, 31.5], [58, 40], [44, 38], [30, 32], [16, 26], [4, 22]] },
+      { id: "civic", name: "Civic District", style: "civic", color: "#8d9480", grid: [20, 3.6], poly: [[56, 32], [66, 36], [84, 44], [86, 52], [62, 52], [56, 48]] },
+      { id: "bugis", name: "Bugis", style: "shophouse", color: "#8f8676", grid: [-40, 3.2], poly: [[58, 14], [76, 10], [96, 8], [97, 26], [88, 42], [72, 37], [58, 30]] },
+      { id: "littleindia", name: "Little India", style: "shophouse", color: "#94877a", grid: [-12, 3], poly: [[38, 4], [58, 4], [58, 14], [56, 24], [40, 21]] },
+      { id: "marinacentre", name: "Marina Centre", style: "hotel", color: "#7f8588", grid: [-45, 3.6], poly: [[88, 42], [97, 26], [104, 28], [112, 30], [112, 52], [102, 50], [90, 50]] },
+      { id: "raffles", name: "Raffles Place", style: "tower", color: "#7a7e80", grid: [-48, 2.6], poly: [[66, 58], [84, 60], [88, 66], [82, 76], [66, 72]] },
+      { id: "chinatown", name: "Chinatown", style: "shophouse", color: "#977f70", grid: [-48, 2.6], poly: [[42, 59], [64, 57.5], [66, 72], [62, 82], [44, 82], [40, 70]] },
+      { id: "tanjongpagar", name: "Tanjong Pagar", style: "tower", color: "#7f8384", grid: [-48, 3], poly: [[62, 82], [66, 72], [82, 76], [88, 80], [86, 88], [66, 90], [56, 88]] },
+      { id: "marinasouth", name: "Marina South", style: "garden", color: "#7d8a6c", grid: [-35, 4], poly: [[88, 66], [100, 66], [112, 66], [111, 76], [104, 86], [92, 88], [88, 80]] },
+      { id: "tiongbahru", name: "Tiong Bahru", style: "hdb", color: "#878c7a", grid: [0, 3.2], poly: [[0, 50], [36, 52], [40, 60], [40, 70], [44, 82], [12, 84], [0, 82]] },
+      { id: "rivervalley", name: "River Valley", style: "condo", color: "#868a80", grid: [10, 3.4], poly: [[0, 22], [16, 26], [30, 32], [44, 38], [58, 40], [56, 48], [46, 52], [36, 52], [0, 49]] },
+      { id: "newton", name: "Newton", style: "hdb", color: "#868b7c", grid: [8, 3.4], poly: [[0, 2], [38, 2], [40, 21], [26, 16], [6, 14], [0, 15]] },
+      { id: "keppel", name: "Keppel Harbour", style: "port", color: "#857f72", grid: [0, 4], poly: [[0, 84], [44, 82], [56, 88], [66, 90], [86, 88], [92, 88], [86, 93], [60, 95], [0, 95]] }
+    ],
+    // a fountain roundabout where these roads meet
+    roundabouts: [[94, 44]],
+    // names for the junctions nearest these points on these roads (races and missions can use them)
+    named: { wchNorth: { road: "West Coast Highway", at: [-1.4, 36] }, wchSouth: { road: "West Coast Highway", at: [-1.9, 62] } },
+    roads: [
+      // expressways ring the city; the CTE runs through it, and the MCE dives under the bay mouth
+      { name: "Pan-Island Expressway", cls: 3, line: ["bridgeE", [4, 21.5], [12, 22], [22, 21], [32, 20.5], [42, 20]] },
+      { name: "Pan-Island Expressway", cls: 3, line: [[42, 20], [45, 12], [50, 5.5], [60, 3.6], [76, 3.4], [92, 3.6], [104, 3.8], [113, 4.5]] },
+      { name: "East Coast Parkway", cls: 3, line: [[113, 4.5], [113.4, 9], [113.6, 13.5]] },
+      { name: "Benjamin Sheares Bridge", cls: 3, kind: "bridge", line: [[113.6, 13.5], [113.7, 18.4], [113.6, 23.4]] },
+      { name: "East Coast Parkway", cls: 3, line: [[113.6, 23.4], [113.4, 30], [113, 38], [112.6, 46], [112.6, 53.4]] },
+      { name: "Marina Coastal Tunnel", cls: 3, kind: "tunnel", line: [[112.6, 53.4], [112.9, 60], [112.4, 67.6]] },
+      { name: "Marina Coastal Expressway", cls: 3, line: [[112.4, 67.6], [110.6, 74], [106, 81.4], [96, 86.6], [82, 90], [68, 91.6], [56, 90]] },
+      { name: "Ayer Rajah Expressway", cls: 3, line: [[56, 90], [44, 88.4], [30, 87.4], [16, 86.2], [6, 85.4], [0.6, 82.6], "causewayE"] },
+      { name: "Central Expressway", cls: 3, line: [[42, 20], [46, 29], [50, 38], [52.6, 48], [54, 60], [54.8, 72], [55.4, 82], [56, 90]] },
+      // main roads (ends reach past the road they meet; the stubs beyond are trimmed)
+      { name: "West Coast Highway", cls: 2, line: ["bridgeE", [-2, 24], [-1.3, 36], [-1.5, 49], [-1.9, 61], [-2.5, 69], "causewayE"] },
+      { name: "Orchard Road", cls: 2, line: [[3, 21.6], [8, 19.8], [14, 19.4], [24, 23], [34, 27], [44, 31.5], [56, 36]] },
+      { name: "Bras Basah Road", cls: 2, line: [[56, 36], [66, 40], [78, 44], [88, 46.5]] },
+      { name: "Raffles Boulevard", cls: 2, line: [[88, 46.5], [94, 44], [100, 38.5], [106, 31], [114.4, 25.4]] },
+      { name: "North Bridge Road", cls: 2, line: [[93, 1.4], [86, 16], [80, 28], [70, 42], [64, 52], [61, 57]] },
+      { name: "South Bridge Road", cls: 2, line: [[61, 57], [58, 63], [55, 70], [51, 80], [47.6, 89.8]] },
+      { name: "Victoria Street", cls: 2, line: [[101.4, 1.4], [97, 12], [92, 22], [84, 34], [76, 46], [72, 52]] },
+      { name: "Beach Road", cls: 2, line: [[101, 30.8], [94, 37], [86, 47], [82, 52.5]] },
+      { name: "New Bridge Road", cls: 2, line: [[37, 89.4], [44, 74], [50, 63], [54, 56.5], [57, 48], [62, 32], [66, 18], [68.4, 1.4]] },
+      { name: "Shenton Way", cls: 2, line: [[57.4, 90.4], [66, 82.6], [74, 74], [80, 66.4], [84, 60.4]] },
+      { name: "Collyer Quay", cls: 2, line: [[84, 60.4], [83.2, 57.6], [82.6, 54.6], [82, 52.5]] },
+      { name: "Marina Boulevard", cls: 2, line: [[68.5, 91.4], [74, 87.6], [80, 82.6], [90, 76], [98, 70.6], [110, 70.4], [113.4, 70.2]] },
+      { name: "River Valley Road", cls: 2, line: [[-3.4, 44.4], [10, 44.2], [20, 44.6], [34, 46], [46, 48.6], [56, 50.4]] },
+      { name: "Havelock Road", cls: 2, line: [[-3.4, 58], [10, 57.8], [20, 58], [34, 60], [46, 61], [54, 61.4]] },
+      { name: "Nicoll Highway", cls: 3, line: [[86, 47.8], [94, 44], [98.4, 38], [101, 30.8]] },
+      { name: "Merdeka Bridge", cls: 3, kind: "bridge", line: [[101, 30.8], [103.4, 25.4], [106.4, 14.6], [107.8, 10.6]] },
+      { name: "Nicoll Highway", cls: 3, line: [[107.8, 10.6], [109.8, 6.8], [113, 4.5]] },
+      { name: "Keppel Road", cls: 2, line: [[0.6, 82.6], [14, 84.4], [30, 85], [44, 85.6], [56, 90]] },
+      { name: "Outram Road", cls: 2, line: [[-3.4, 66], [16, 66.4], [30, 67], [40, 68.4]] },
+      // into the port, across the AYE
+      { name: "Keppel Terminal Road", cls: 2, line: [[12, 82.6], [12.4, 94]] },
+      { name: "Telok Blangah Road", cls: 2, line: [[33.6, 83.4], [34.2, 94.2]] }
+    ]
+  },
+
+
   // ---------------------------------------------------------------- labels on the county map
   labels: [
     ["PINEWOOD FOREST", 34, 46], ["PALM CITY", 118, 66], ["REDROCK DESERT", 222, 80], ["SUNDOWN BAY", 150, 186], ["PINECREST", 19, 58],
-    ["DUSTWATER", 213, 90], ["AIRFIELD", 214, 38], ["REDROCK RANGE", 281, 48], ["THE STRAIT", 305, 14], ["MARINA PLAIN", 378, 60],
-    ["MARINA CITY", 378, 140], ["(coming soon)", 378, 146], ["EAST COAST", 378, 197],
+    ["DUSTWATER", 213, 90], ["AIRFIELD", 214, 38], ["REDROCK RANGE", 281, 48], ["THE STRAIT", 305, 14], ["NORTHERN PLAIN", 378, 60],
+    ["MARINA CITY", 376, 128], ["EASTERN BAY", 441, 120],
     ["REDROCK TUNNEL", 285, 107], ["STRAIT BRIDGE", 305, 117], ["CAUSEWAY", 305, 166], ["COAST ROAD", 254, 138]
   ]
 };

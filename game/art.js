@@ -155,6 +155,14 @@ const Art = (() => {
   function shadowOf(c, b) {
     if (!b.floors || b.style === "crag") return; // crags cast their own rounded shadow
     const s = Math.min(34, 5 + b.floors * 2.1);
+    if (b.rot != null) { // the hull of the footprint and the footprint shifted by the shadow
+      const cs = W.obbCorners(b), pts = cs.concat(cs.map(([x, y]) => [x + s, y + s])).sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+      const cross = (o, a, q) => (a[0] - o[0]) * (q[1] - o[1]) - (a[1] - o[1]) * (q[0] - o[0]), lo = [], hi = [];
+      for (const p of pts) { while (lo.length > 1 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+      for (const p of pts.slice().reverse()) { while (hi.length > 1 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+      poly(c, lo.slice(0, -1).concat(hi.slice(0, -1)), "rgba(44,46,38,.3)");
+      return;
+    }
     poly(c, [[b.x + 3, b.y + 3], [b.x + b.w, b.y], [b.x + b.w + s, b.y + s], [b.x + b.w + s, b.y + b.h + s], [b.x + s, b.y + b.h + s], [b.x, b.y + b.h]], "rgba(44,46,38,.3)");
   }
   function sign(c, b, text, x, y, maxW) {
@@ -175,7 +183,12 @@ const Art = (() => {
     }
   }
   function building(c, b, L, n) {
-    const { x, y, w, h, style } = b, rnd = k => W.hash(Math.round(x), Math.round(y), k + n * 7);
+    if (b.rot != null) { // turned to its street: draw it in its own frame, front (bottom) facing the road
+      c.save(); c.translate(b.cx, b.cy); c.rotate(b.rot);
+      building(c, { ...b, x: -b.lw / 2, y: -b.lh / 2, w: b.lw, h: b.lh, rot: null, seed: [Math.round(b.cx), Math.round(b.cy)] }, L, n);
+      c.restore(); return;
+    }
+    const { x, y, w, h, style } = b, sx = b.seed ? b.seed[0] : Math.round(x), sy = b.seed ? b.seed[1] : Math.round(y), rnd = k => W.hash(sx, sy, k + n * 7);
     const outline = "#545850";
     const roof = b.roof || "#b7b6a7";
     switch (style) {
@@ -244,6 +257,35 @@ const Art = (() => {
         poly(c, pts.map(([px, py]) => [cx + (px - cx) * .82, cy + (py - cy) * .82 - 3]), "#bd7a4a");
         poly(c, pts.map(([px, py]) => [cx + (px - cx) * .6, cy + (py - cy) * .6 - 6]), "#d18f59");
         for (let k = 0; k < 10; k++) rect(c, x + 10 + rnd(k + 20) * (w - 20), y + 10 + rnd(k + 40) * (h - 20), 6, 1, "#e8b07a88");
+        return;
+      }
+      case "shophouse": { // two or three storeys, pitched tile roof, a coloured front with shuttered windows
+        const col = b.facade || "#d98b5f", tile = "#b8664a";
+        rect(c, x - 1, y - 1, w + 2, h + 2, outline);
+        rect(c, x, y, w, h * .5, shade(tile, .14)); rect(c, x, y + h * .5, w, h * .36, shade(tile, -.08)); rect(c, x, y + h * .5 - 1, w, 2, shade(tile, -.32));
+        for (let k = 3; k < w - 1; k += 4) rect(c, x + k, y + 1, 1, h * .86 - 2, shade(tile, -.2) + "66");
+        rect(c, x, y + h * .86, w, h * .14, col); rect(c, x, y + h * .86, w, 1.5, shade(col, -.25));
+        const nw = Math.max(1, Math.floor(w / 13));
+        for (let k = 0; k < nw; k++) { const wx = x + 4 + k * (w - 8) / nw; rect(c, wx, y + h * .88, 5, h * .07, "#3f5e5a"); rect(c, wx + 1, y + h * .88, 1, h * .07, "#7fa39b"); }
+        if (b.roof) rect(c, x + w * .15, y + h * .2, w * .7, 2, b.roof);
+        return;
+      }
+      case "hdb": { // a long slab block: pale roof, water tanks and lift cores, corridor stripes, a coloured band
+        const band = ["#c9764e", "#5e8fb3", "#7aa35e", "#d1a64a", "#9a6bb0"][Math.floor(rnd(1) * 5)];
+        rect(c, x - 1, y - 1, w + 2, h + 2, outline); rect(c, x, y, w, h, "#e2ddd0");
+        rect(c, x + 2, y + 2, w - 4, h - 12, "#d4cfc0"); rect(c, x + 2, y + 2, w - 4, 2, "#ece8dc");
+        for (let k = x + 8; k < x + w - 16; k += 30) { rect(c, k, y + 6, 12, 10, "#b9b4a6"); rect(c, k + 2, y + 8, 8, 6, "#a7c3c9"); }
+        rect(c, x + 2, y + h - 10, w - 4, 3, band);
+        for (let k = x + 4; k < x + w - 4; k += 6) rect(c, k, y + h - 7, 3, 5, "#7c8a8c");
+        return;
+      }
+      case "civic": { // whitewashed colonial building: hipped red roof, a portico of columns, sometimes a dome
+        rect(c, x - 1, y - 1, w + 2, h + 2, outline); rect(c, x, y, w, h, "#efeadc");
+        poly(c, [[x + 4, y + 4], [x + w - 4, y + 4], [x + w - 14, y + h * .5], [x + 14, y + h * .5]], "#b9644a");
+        poly(c, [[x + 14, y + h * .5], [x + w - 14, y + h * .5], [x + w - 4, y + h - 16], [x + 4, y + h - 16]], "#a5583f");
+        if (rnd(3) < .45) { const cx = x + w / 2, cy = y + h * .45, rr = Math.min(w, h) * .2; ellipse(c, cx, cy, rr, rr, "#8fa3a0"); ellipse(c, cx - 3, cy - 3, rr / 2, rr / 2, "#b9c9c4"); }
+        rect(c, x + 6, y + h - 14, w - 12, 12, "#f6f2e6");
+        for (let k = x + 10; k < x + w - 10; k += 9) rect(c, k, y + h - 13, 3, 11, "#d3cdbd");
         return;
       }
       case "house": case "villa": case "cabin": case "ranch": case "shack": case "lifeguard": {
@@ -528,7 +570,15 @@ const Art = (() => {
     c.fillStyle = g; c.fillRect(0, -hw - 6, 112, (hw + 6) * 2);
     rect(c, 0, -2, 40, 4, "#a9a79a55");
     c.restore();
-    // the cliff closes in around and over the bore
+    // in town, a concrete cut with retaining walls; in the hills, the cliff closes in around and over the bore
+    if (W.region(Math.floor(q.x / B), Math.floor(q.y / B)) === "city") {
+      c.save(); c.translate(q.x, q.y); c.rotate(a);
+      rect(c, 0, -hw - 30, 120, 24, "#8c877a"); rect(c, 0, hw + 6, 120, 24, "#8c877a");      // the roof slab over the mouth, seen from above
+      rect(c, 0, -hw - 6, 120, (hw + 6) * 2, "#6f6b61"); rect(c, 4, -hw - 2, 112, (hw + 2) * 2, "#7d796e");
+      for (let k = 10; k < 120; k += 14) rect(c, k, -hw - 2, 2, (hw + 2) * 2, "#6a665c");
+      for (const sd of [-1, 1]) { rect(c, -130, sd > 0 ? hw + 6 : -hw - 14, 130, 8, "#b5ae9e"); rect(c, -130, sd > 0 ? hw + 6 : -hw - 14, 130, 2, "#d8d2c2"); } // retaining walls along the ramp
+      c.restore();
+    } else {
     c.save();
     for (let k = 0; k < 30; k++) {
       const th = -1.95 + k / 29 * 3.9, R = hw + 40 + W.hash(k, start ? 1 : 2, 61) * 26;
@@ -536,6 +586,7 @@ const Art = (() => {
       ellipse(c, x + 8, y + 9, r, r * .85, "#3e271a40"); ellipse(c, x, y, r, r * .85, "#8f5838"); ellipse(c, x - 3, y - 4, r * .7, r * .6, "#a86c45"); ellipse(c, x - 5, y - 7, r * .35, r * .3, "#c48a5c");
     }
     c.restore();
+    }
     // portal frame, wing walls and the name
     c.save(); c.translate(q.x, q.y); c.rotate(a);
     rect(c, -2, -hw - 26, 18, (hw + 26) * 2, "#7c776b"); rect(c, 0, -hw - 24, 14, (hw + 24) * 2, "#cfc8b7");

@@ -74,8 +74,18 @@ const World = (() => {
   const inRiver = (x, y) => Math.abs(x - riverX(y)) < RIVER + 14 * Math.sin(y * .004);
   const ocean = (x, y) => y > coastY(x) && !onPier(x, y);
   // straits, channels and other water drawn as polygons in the map file
-  const WATERS = MD.water.map(w => ({ ...w, box: bbox(w.poly) }));
-  const waterBodyAt = (x, y) => { const xb = x / B, yb = y / B; for (const w of WATERS) if (xb > w.box.x0 && xb < w.box.x1 && yb > w.box.y0 && yb < w.box.y1 && inPoly(w.poly, xb, yb)) return w; return null; };
+  const toCounty = (w, o) => w.kind === "channel" ? { ...w, path: w.path.map(([x, y]) => [x + o[0], y + o[1]]) } : { ...w, poly: w.poly.map(([x, y]) => [x + o[0], y + o[1]]) };
+  const WATERS = [...MD.water, ...(MD.eastSea ? [MD.eastSea] : []), ...(MD.marina ? MD.marina.water.map(w => toCounty(w, MD.marina.origin)) : [])].map(w => {
+    if (w.kind !== "channel") return { ...w, box: bbox(w.poly) };
+    // a channel (a river): a smoothed centre line and a half width
+    const c = w.path, pts = [];
+    for (let k = 0; k + 1 < c.length; k++) { const p0 = c[Math.max(0, k - 1)], p1 = c[k], p2 = c[k + 1], p3 = c[Math.min(c.length - 1, k + 2)]; for (let s = 0; s < 6; s++) { const t = s / 6, t2 = t * t, t3 = t2 * t, f = (a, b, cc, d) => .5 * (2 * b + (-a + cc) * t + (2 * a - 5 * b + 4 * cc - d) * t2 + (-a + 3 * b - 3 * cc + d) * t3); pts.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]); } }
+    pts.push(c[c.length - 1]);
+    const box = bbox(pts);
+    return { ...w, pts, box: { x0: box.x0 - w.halfWidth, x1: box.x1 + w.halfWidth, y0: box.y0 - w.halfWidth, y1: box.y1 + w.halfWidth } };
+  });
+  const inChannel = (w, xb, yb) => { const p = w.pts, hw = w.halfWidth * (1 + .08 * Math.sin(xb * 1.7 + yb)); for (let k = 1; k < p.length; k++) { const [x1, y1] = p[k - 1], [x2, y2] = p[k]; if (Math.min(x1, x2) - hw > xb || Math.max(x1, x2) + hw < xb || Math.min(y1, y2) - hw > yb || Math.max(y1, y2) + hw < yb) continue; const dx = x2 - x1, dy = y2 - y1, t = Math.max(0, Math.min(1, ((xb - x1) * dx + (yb - y1) * dy) / (dx * dx + dy * dy || 1))); if (Math.hypot(xb - x1 - dx * t, yb - y1 - dy * t) < hw) return true; } return false; };
+  const waterBodyAt = (x, y) => { const xb = x / B, yb = y / B; for (const w of WATERS) if (xb > w.box.x0 && xb < w.box.x1 && yb > w.box.y0 && yb < w.box.y1 && (w.kind === "channel" ? inChannel(w, xb, yb) : inPoly(w.poly, xb, yb))) return w; return null; };
   const nearWaterBody = (i, j) => WATERS.some(w => i >= w.box.x0 - 1.5 && i <= w.box.x1 + .5 && j >= w.box.y0 - 1.5 && j <= w.box.y1 + .5);
   // Tannery Works: an industrial estate whose streets run on a tilted grid, with a straight canal
   const TILT = { x0: 150, y0: 96, x1: 174, y1: 120, th: .6, su: 3.4, sv: 2.5 };
@@ -162,6 +172,43 @@ const World = (() => {
     return (hash(ix, iy, k) * (1 - u) + hash(ix + 1, iy, k) * u) * (1 - v) + (hash(ix, iy + 1, k) * (1 - u) + hash(ix + 1, iy + 1, k) * u) * v;
   }
 
+  const MC = MD.marina, MO = MC ? MC.origin : [0, 0];
+  const mcW = ([x, y]) => [MO[0] + x, MO[1] + y]; // city-local blocks → county blocks
+  const MSHAPE = MC ? MC.shape.map(mcW) : [], MBOX = MC ? bbox(MSHAPE) : null;
+  const MDIST = MC ? MC.districts.map(d => ({ ...d, poly: d.poly.map(mcW), box: bbox(d.poly.map(mcW)) })) : [];
+  // which district a point belongs to: the one it's in, or failing that the nearest (so the whole city is covered)
+  const edgeDist = (poly, x, y) => { let best = Infinity; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const [x1, y1] = poly[b], [x2, y2] = poly[a], dx = x2 - x1, dy = y2 - y1, t = clamp(((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1), 0, 1); best = Math.min(best, Math.hypot(x - x1 - dx * t, y - y1 - dy * t)); } return best; };
+  function mDistrictAt(x, y) { // county blocks
+    for (const d of MDIST) if (x > d.box.x0 && x < d.box.x1 && y > d.box.y0 && y < d.box.y1 && inPoly(d.poly, x, y)) return d;
+    let best = null, bd = Infinity;
+    for (const d of MDIST) { const e = edgeDist(d.poly, x, y); if (e < bd) { bd = e; best = d; } }
+    return best;
+  }
+  const inMarina = (x, y) => !!MC && x > MBOX.x0 && x < MBOX.x1 && y > MBOX.y0 && y < MBOX.y1 && inPoly(MSHAPE, x, y);
+  // half-block raster over the city: district, and whether a street may run there
+  const RAS = 2, RX0 = MBOX ? Math.floor(MBOX.x0) - 2 : 0, RY0 = MBOX ? Math.floor(MBOX.y0) - 2 : 0;
+  const RW = MBOX ? Math.ceil((MBOX.x1 - RX0 + 2) * RAS) : 0, RH = MBOX ? Math.ceil((MBOX.y1 - RY0 + 2) * RAS) : 0;
+  const rDist = new Int8Array(RW * RH).fill(-1);
+  const rIdx = (x, y) => { const a = Math.floor((x - RX0) * RAS), b = Math.floor((y - RY0) * RAS); return a >= 0 && b >= 0 && a < RW && b < RH ? b * RW + a : -1; };
+  const rIn = new Uint8Array(RW * RH);
+  if (MC) {
+    for (let b = 0; b < RH; b++) for (let a = 0; a < RW; a++) if (inMarina(RX0 + (a + .5) / RAS, RY0 + (b + .5) / RAS)) rIn[b * RW + a] = 1;
+    MDIST.forEach((d, n) => {
+      for (let b = Math.max(0, Math.floor((d.box.y0 - RY0) * RAS)); b < Math.min(RH, Math.ceil((d.box.y1 - RY0) * RAS)); b++)
+        for (let a = Math.max(0, Math.floor((d.box.x0 - RX0) * RAS)); a < Math.min(RW, Math.ceil((d.box.x1 - RX0) * RAS)); a++) {
+          const k = b * RW + a;
+          if (rIn[k] && rDist[k] < 0 && inPoly(d.poly, RX0 + (a + .5) / RAS, RY0 + (b + .5) / RAS)) rDist[k] = n;
+        }
+    });
+    let front = []; for (let k = 0; k < RW * RH; k++) if (rDist[k] >= 0) front.push(k);
+    while (front.length) { // the gaps between districts go to whichever district reaches them first
+      const next = [];
+      for (const k of front) for (const m of [k - 1, k + 1, k - RW, k + RW]) if (m >= 0 && m < RW * RH && rIn[m] && rDist[m] < 0 && Math.abs((m % RW) - (k % RW)) <= 1) { rDist[m] = rDist[k]; next.push(m); }
+      front = next;
+    }
+  }
+  const marinaDistrict = (x, y) => { const k = rIdx(x, y); return k >= 0 && rDist[k] >= 0 ? MDIST[rDist[k]] : null; };
+
   const wild = (i, j) => i + j * .55 + 7 * Math.sin(j * .09) + 5 * Math.sin(i * .07 + 1) < 150 ? "forest" : "desert";
   const deepWater = (i, j) => { // a whole cell under a water body
     for (const [a, b] of [[.5, .5], [.05, .05], [.95, .05], [.05, .95], [.95, .95]]) if (!waterBodyAt((i + a) * B, (j + b) * B)) return false;
@@ -171,6 +218,7 @@ const World = (() => {
     const cx = (i + .5) * B, cy = (j + .5) * B;
     if (cy > coastY(cx) + 140) return "ocean";
     if (inCity(i, j)) return "city";
+    if (inMarina(i + .5, j + .5) && !deepWater(i, j)) return "city";
     if (townAt(i, j)) return "town";
     if (inRect(AIRPORT, i, j)) return "airport";
     if ((i >= CITY.x0 && i < CITY.x1 && j >= CITY.y1) || cy > coastY(cx) - 2.2 * B) return "beach";
@@ -200,6 +248,7 @@ const World = (() => {
     foundry: { id: "foundry", name: "East Foundry", plaza: "#b9b29f", w: { warehouse: 5, containers: 3, parking: 1, gas: 1, factory: 2 }, big: ["factory2", "containers2", "factory2"] }
   };
   function cityDistrict(i, j) {
+    if (i >= MO[0] - 4) { const d = marinaDistrict(i + .5, j + .5) || (inMarina(i + .5, j + .5) ? mDistrictAt(i + .5, j + .5) : null); if (d) return d; }
     if (i + .5 > riverX((j + .5) * B) / B) return DISTRICTS.foundry;
     if (j >= 146) return DISTRICTS.southbank;
     if (i >= 112 && i < 144 && j >= 76 && j < 112) return DISTRICTS.downtown;
@@ -456,7 +505,7 @@ const World = (() => {
   }
   // end: [i, j] grid node, or "name" of a junction (its position, in blocks, is in J)
   const J = Object.fromEntries(Object.entries(MD.junctions).map(([k, v]) => [k, [...v]]));
-  function addPoly(name, cls, a, ctrl, b) {
+  function addPoly(name, cls, a, ctrl, b, step = 34) {
     const endPos = e => typeof e === "string" ? J[e] : e;
     const pa = endPos(a), pb = endPos(b);
     const pts = [pa, ...ctrl, pb].map(q => [q[0] * B, q[1] * B]);
@@ -465,7 +514,7 @@ const World = (() => {
     let da = -1, db = -1;
     if (Array.isArray(a)) { const l = lead(pts[0], pts[1]); da = l.d; pts.splice(1, 0, l.pt); }
     if (Array.isArray(b)) { const n = pts.length, l = lead(pts[n - 1], pts[n - 2]); db = l.d; pts.splice(n - 1, 0, l.pt); }
-    const sp = spline(pts);
+    const sp = spline(pts, step);
     const ka = Array.isArray(a) ? gkey(a[0], a[1]) : a, kb = Array.isArray(b) ? gkey(b[0], b[1]) : b;
     const mid = sp[sp.length >> 1];
     const p = { id: polys.length, name, cls, a: ka, b: kb, pts: sp, da, db, len: 0, urban: inCity(Math.floor(mid.x / B), Math.floor(mid.y / B)) };
@@ -698,6 +747,203 @@ const World = (() => {
   // the link to Marina City, laid after everything above so older roads keep their numbers
   const LEGACY_POLYS = polys.length;
   for (const r of MD.links || []) { const p = addPoly(r.name, r.cls, roadEnd(r.from), r.via, roadEnd(r.to)); if (r.kind) p.kind = r.kind; }
+  // ---------------------------------------------------------------- Marina City streets
+  // The map file draws the city's roads as lines, and each district has its own street grid. Here the lines
+  // are cut where they cross, junctions are made at every crossing (close crossings share one), streets
+  // are kept clear of expressways and water, loose ends are trimmed, and each piece becomes a road.
+  const LINKS_END = polys.length; // roads up to here are the link; Marina City's follow
+  if (MC) {
+    const JUNC = .75;             // crossings closer than this (blocks) share a junction
+    const endPos = e => typeof e === "string" ? J[e] : mcW(e);
+    // 1. the drawn roads, as dense curves
+    const lines = [];
+    const curve = pts => spline(pts.map(q => [q[0] * B, q[1] * B]), 160).map(q => [q.x / B, q.y / B]);
+    for (const r of MC.roads) {
+      const pts = r.line.map(endPos);
+      lines.push({ name: r.name, cls: r.cls, kind: r.kind || null, pts: pts.length > 2 ? curve(pts) : pts, ends: [typeof r.line[0] === "string" ? r.line[0] : null, typeof r.line[r.line.length - 1] === "string" ? r.line[r.line.length - 1] : null], drawn: true });
+    }
+    // spatial hash of drawn segments (for clearances while laying the grids)
+    const SH = new Map(), shKey = (i, j) => i + "," + j;
+    const segsOf = l => l.pts.slice(1).map((q, k) => ({ l, x1: l.pts[k][0], y1: l.pts[k][1], x2: q[0], y2: q[1] }));
+    const hashSeg = (sg, m) => { for (let j = Math.floor(Math.min(sg.y1, sg.y2) - m); j <= Math.floor(Math.max(sg.y1, sg.y2) + m); j++) for (let i = Math.floor(Math.min(sg.x1, sg.x2) - m); i <= Math.floor(Math.max(sg.x1, sg.x2) + m); i++) { const k = shKey(i, j); if (!SH.has(k)) SH.set(k, []); SH.get(k).push(sg); } };
+    for (const l of lines) for (const sg of segsOf(l)) hashSeg(sg, 1.5);
+    const dSeg = (sg, x, y) => { const dx = sg.x2 - sg.x1, dy = sg.y2 - sg.y1, t = clamp(((x - sg.x1) * dx + (y - sg.y1) * dy) / (dx * dx + dy * dy || 1), 0, 1); return Math.hypot(x - sg.x1 - dx * t, y - sg.y1 - dy * t); };
+    // water near each half-block (streets keep half a block clear of it)
+    const rWet = new Uint8Array(RW * RH), rNearWet = new Uint8Array(RW * RH);
+    for (let b = 0; b < RH; b++) for (let a = 0; a < RW; a++) if (water((RX0 + (a + .5) / RAS) * B, (RY0 + (b + .5) / RAS) * B)) rWet[b * RW + a] = 1;
+    for (let b = 1; b < RH - 1; b++) for (let a = 1; a < RW - 1; a++) { const k = b * RW + a; rNearWet[k] = rWet[k] | rWet[k - 1] | rWet[k + 1] | rWet[k - RW] | rWet[k + RW]; }
+    // may a district street run through (x, y), heading at angle `a`?
+    const streetOK = (x, y, a, d) => {
+      const rk = rIdx(x, y);
+      if (rk < 0 || rDist[rk] < 0 || MDIST[rDist[rk]] !== d || rNearWet[rk]) return false;
+      for (const sg of SH.get(shKey(Math.floor(x), Math.floor(y))) || []) {
+        const dd = dSeg(sg, x, y);
+        if (sg.l.cls === 3 && dd < .95) return false; // keep clear of expressways
+        if (dd < 1.05) { const sa = Math.atan2(sg.y2 - sg.y1, sg.x2 - sg.x1), da = Math.abs(Math.sin(sa - a)); if (da < .45) return false; } // nor run alongside a main road
+      }
+      return true;
+    };
+    // 2. each district's street grid: two families of parallel lines, kept where the district is
+    const STREETS = {
+      orchard: ["Scotts Road", "Paterson Road", "Cairnhill Road", "Killiney Road", "Emerald Hill Road", "Somerset Road", "Grange Road", "Cuppage Road", "Penang Road", "Tanglin Road"],
+      civic: ["Stamford Road", "Coleman Street", "Hill Street", "St Andrew's Road", "Armenian Street", "Canning Rise", "Fort Canning Road", "Connaught Drive"],
+      bugis: ["Middle Road", "Waterloo Street", "Queen Street", "Bencoolen Street", "Prinsep Street", "Albert Street", "Arab Street", "Haji Lane", "Bussorah Street", "Rochor Road", "Jalan Sultan", "Ophir Road"],
+      littleindia: ["Serangoon Road", "Dunlop Street", "Dickson Road", "Campbell Lane", "Kerbau Road", "Belilios Road", "Hindoo Road", "Desker Road", "Rowell Road", "Race Course Road"],
+      marinacentre: ["Temasek Avenue", "Raffles Avenue", "Esplanade Drive", "Temasek Boulevard", "Fountain Lane", "Marina Link"],
+      raffles: ["Robinson Road", "Cecil Street", "Market Street", "Church Street", "Chulia Street", "D'Almeida Street", "Phillip Street", "Boon Tat Street", "Telok Ayer Street", "Cross Street"],
+      chinatown: ["Pagoda Street", "Temple Street", "Smith Street", "Trengganu Street", "Sago Street", "Mosque Street", "Club Street", "Ann Siang Road", "Keong Saik Road", "Neil Road"],
+      tanjongpagar: ["Anson Road", "Wallich Street", "Peck Seah Street", "Gopeng Street", "Craig Road", "Duxton Road", "Tras Street", "Bernam Street"],
+      marinasouth: ["Marina Gardens Drive", "Bayfront Avenue", "Sheares Avenue", "Marina Way", "Straits Boulevard"],
+      tiongbahru: ["Seng Poh Road", "Eng Hoon Street", "Yong Siak Street", "Moh Guan Terrace", "Kim Pong Road", "Chay Yan Street", "Lim Liak Street", "Tiong Poh Road", "Guan Chuan Street", "Eng Watt Street"],
+      rivervalley: ["Mohamed Sultan Road", "Martin Road", "Kim Yam Road", "Unity Street", "Jiak Kim Street", "Zion Road", "Kim Seng Road", "Institution Hill"],
+      newton: ["Newton Road", "Kampong Java Road", "Bukit Timah Road", "Dunearn Road", "Cavenagh Road", "Goodwood Hill", "Mount Elizabeth", "Monk's Hill Road"],
+      keppel: ["Keppel Terminal Road", "Cantonment Road", "Kampong Bahru Road", "Spottiswoode Park", "Everton Road", "Blair Road"]
+    };
+    for (const d of MDIST) {
+      const [deg, sp] = d.grid, a0 = deg * Math.PI / 180, names = STREETS[d.id] || ["Lorong " + d.name];
+      const cx = (d.box.x0 + d.box.x1) / 2, cy = (d.box.y0 + d.box.y1) / 2, R = Math.hypot(d.box.x1 - d.box.x0, d.box.y1 - d.box.y0) / 2 + 3;
+      let n = 0;
+      for (const a of [a0, a0 + Math.PI / 2]) {
+        const ux = Math.cos(a), uy = Math.sin(a), vx = -uy, vy = ux, off = (hash(d.id.length, Math.round(deg), 3) - .5) * sp;
+        for (let k = -Math.ceil(R / sp); k <= Math.ceil(R / sp); k++) {
+          let run = null;
+          const flush = () => { if (run && run.length > 1 && Math.hypot(run[1][0] - run[0][0], run[1][1] - run[0][1]) > 1.6) lines.push({ name: names[n++ % names.length], cls: 1, kind: null, pts: run, ends: [null, null], grid: d.id }); run = null; };
+          for (let t = -R; t <= R; t += .25) {
+            const x = cx + vx * (k * sp + off) + ux * t, y = cy + vy * (k * sp + off) + uy * t;
+            if (streetOK(x, y, a, d)) { if (!run) run = [[x, y], [x, y]]; else run[1] = [x, y]; } else flush();
+          }
+          flush();
+        }
+      }
+    }
+    // 3. every crossing between lines (and every end that lands on another line) becomes a junction
+    const all = []; // { l, k, x1..y2 }
+    lines.forEach(l => { l.box = bbox(l.pts); l.pts.slice(1).forEach((q, k) => all.push({ l, k, x1: l.pts[k][0], y1: l.pts[k][1], x2: q[0], y2: q[1] })); });
+    const G2 = new Map();
+    for (const sg of all) for (let j = Math.floor(Math.min(sg.y1, sg.y2) / 2); j <= Math.floor(Math.max(sg.y1, sg.y2) / 2); j++) for (let i = Math.floor(Math.min(sg.x1, sg.x2) / 2); i <= Math.floor(Math.max(sg.x1, sg.x2) / 2); i++) { const kk = i + "," + j; if (!G2.has(kk)) G2.set(kk, []); G2.get(kk).push(sg); }
+    const hits = []; // { x, y, refs: [[line, param]] }  param = segment index + t
+    const joinable = (a, b) => !(a.kind === "tunnel" || b.kind === "tunnel" || ((a.kind === "bridge") !== (b.kind === "bridge")) || (a.cls === 3 && b.cls === 1) || (a.cls === 1 && b.cls === 3));
+    for (const [ck, cell] of G2) for (let p = 0; p < cell.length; p++) for (let q = p + 1; q < cell.length; q++) {
+      const s1 = cell[p], s2 = cell[q];
+      if (s1.l === s2.l || !joinable(s1.l, s2.l)) continue;
+      const dx1 = s1.x2 - s1.x1, dy1 = s1.y2 - s1.y1, dx2 = s2.x2 - s2.x1, dy2 = s2.y2 - s2.y1, den = dx1 * dy2 - dy1 * dx2;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((s2.x1 - s1.x1) * dy2 - (s2.y1 - s1.y1) * dx2) / den, u = ((s2.x1 - s1.x1) * dy1 - (s2.y1 - s1.y1) * dx1) / den;
+      if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+      const hx = s1.x1 + dx1 * t, hy = s1.y1 + dy1 * t;
+      if (Math.floor(hx / 2) + "," + Math.floor(hy / 2) !== ck) continue; // count each crossing once, in the cell it falls in
+      hits.push({ x: s1.x1 + dx1 * t, y: s1.y1 + dy1 * t, refs: [[s1.l, s1.k + t], [s2.l, s2.k + u]] });
+    }
+    const ptAt = (l, par) => { const k = Math.max(0, Math.min(l.pts.length - 2, Math.floor(par))), t = par - k, a = l.pts[k], b = l.pts[k + 1]; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+    // ends: named county junctions, ends that meet other ends, ends that land on another line
+    const project = (l, x, y) => { let best = null; l.pts.slice(1).forEach((q, k) => { const p0 = l.pts[k], dx = q[0] - p0[0], dy = q[1] - p0[1], t = clamp(((x - p0[0]) * dx + (y - p0[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(x - p0[0] - dx * t, y - p0[1] - dy * t); if (!best || d < best.d) best = { d, par: k + t }; }); return best; };
+    for (const l of lines) for (const e of [0, 1]) {
+      const [x, y] = e ? l.pts[l.pts.length - 1] : l.pts[0], par = e ? l.pts.length - 1 : 0;
+      if (l.ends[e]) { hits.push({ x, y, refs: [[l, par]], key: l.ends[e] }); continue; }
+      const refs = [[l, par]];
+      for (const o of lines) {
+        // ends join anything of a suitable class, but a bridge or tunnel only at its own ends
+        if (o === l || (o.cls === 3 && l.cls === 1) || (o.cls === 1 && l.cls === 3) || x < o.box.x0 - 1 || x > o.box.x1 + 1 || y < o.box.y0 - 1 || y > o.box.y1 + 1) continue;
+        const pr = project(o, x, y);
+        if (!pr || pr.d >= JUNC) continue;
+        if (o.kind && pr.par > .05 && pr.par < o.pts.length - 1.05) continue;
+        refs.push([o, pr.par]);
+      }
+      if (refs.length > 1) { // the end snaps onto the most important road it lands on
+        const [o, par] = refs.slice(1).reduce((b, r) => !b || r[0].cls > b[0].cls ? r : b, null), [sx, sy] = ptAt(o, par);
+        hits.push({ x: sx, y: sy, refs, end: true });
+      }
+    }
+    // 4. close hits share one junction
+    const parent = hits.map((h, k) => k), find = k => parent[k] === k ? k : (parent[k] = find(parent[k]));
+    const HG = new Map();
+    hits.forEach((h, k) => { const kk = Math.floor(h.x / JUNC) + "," + Math.floor(h.y / JUNC); if (!HG.has(kk)) HG.set(kk, []); HG.get(kk).push(k); });
+    hits.forEach((h, k) => { for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) for (const m of HG.get((Math.floor(h.x / JUNC) + di) + "," + (Math.floor(h.y / JUNC) + dj)) || []) if (m < k && Math.hypot(hits[m].x - h.x, hits[m].y - h.y) < JUNC) parent[find(k)] = find(m); });
+    const groups = new Map();
+    hits.forEach((h, k) => { const r = find(k); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(h); });
+    let jn = 0;
+    const lineCuts = new Map(); // line → [{ par, key }]
+    for (const hs of groups.values()) {
+      const named = hs.find(h => h.key), key = named ? named.key : "mc" + jn++;
+      // the junction sits at its most important crossing, so main roads run straight through it
+      if (!named) { const top = hs.reduce((b, h) => { const w = h.refs.reduce((s, [l]) => s + l.cls * l.cls, 0) + (h.refs.length > 1 ? (h.end ? 5 : 6) : 0); return !b || w > b.w ? { h, w } : b; }, null).h; J[key] = [top.x, top.y]; }
+      for (const h of hs) for (const [l, par] of h.refs) { if (!lineCuts.has(l)) lineCuts.set(l, []); lineCuts.get(l).push({ par, key }); }
+    }
+    // 5. split each line at its junctions; loose ends become dead ends, short ones are trimmed
+    const edges = [];
+    for (const l of lines) {
+      // cuts in order along the line; several in a row at the same junction become one, spanning them all
+      const cuts = [];
+      for (const c of (lineCuts.get(l) || []).sort((a, b) => a.par - b.par)) {
+        const last = cuts[cuts.length - 1];
+        if (last && last.key === c.key) last.out = c.par; else cuts.push({ key: c.key, par: c.par, out: c.par });
+      }
+      const ends = [{ par: 0, out: 0, key: null }, ...cuts, { par: l.pts.length - 1, out: l.pts.length - 1, key: null }];
+      for (let k = 0; k + 1 < ends.length; k++) {
+        const a = { key: ends[k].key, par: ends[k].out }, b = ends[k + 1];
+        if (a.key && a.key === b.key) continue;
+        const pa = a.key ? J[a.key] : ptAt(l, a.par), pb = b.key ? J[b.key] : ptAt(l, b.par);
+        // the shape between the ends, minus points so near an end (a junction may have moved a little) that the curve would double back
+        const mid = []; for (let m = Math.ceil(a.par + 1e-6); m < b.par - 1e-6; m++) { const q = l.pts[m]; if (Math.hypot(q[0] - pa[0], q[1] - pa[1]) > .7 && Math.hypot(q[0] - pb[0], q[1] - pb[1]) > .7) mid.push(q); }
+        let len = 0; const chain = [pa, ...mid, pb]; for (let m = 1; m < chain.length; m++) len += Math.hypot(chain[m][0] - chain[m - 1][0], chain[m][1] - chain[m - 1][1]);
+        if (len < .3) continue;
+        edges.push({ l, a: a.key, b: b.key, pa, pb, mid, len });
+      }
+    }
+    // trim loose ends: streets lose short stubs; anything else with a loose end becomes a dead end
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const deg = new Map(); for (const e of edges) for (const k of [e.a, e.b]) if (k) deg.set(k, (deg.get(k) || 0) + 1);
+      for (let n = edges.length - 1; n >= 0; n--) {
+        const e = edges[n], loose = (!e.a || !e.b) || deg.get(e.a) === 1 || deg.get(e.b) === 1;
+        if (!loose || J[e.a] && !e.a.startsWith("mc") && !e.b) continue;
+        const both = !e.a && !e.b;
+        if (both || (e.l.cls === 1 && e.len < 2.5) || (e.l.cls > 1 && e.len < 3.2 && (!e.a || !e.b))) { edges.splice(n, 1); changed = true; }
+      }
+    }
+    // keep only what can be reached from the rest of the county (through the link's junctions)
+    {
+      const up = new Map(), f = k => { while (up.get(k) !== k) { up.set(k, up.get(up.get(k))); k = up.get(k); } return k; };
+      const node = (e, s) => e[s] || "loose" + edges.indexOf(e) + s;
+      for (const e of edges) for (const s of ["a", "b"]) if (!up.has(node(e, s))) up.set(node(e, s), node(e, s));
+      for (const e of edges) up.set(f(node(e, "a")), f(node(e, "b")));
+      const roots = new Set(edges.flatMap(e => [e.a, e.b]).filter(k => k && !k.startsWith("mc")).map(k => f(k)));
+      for (let n = edges.length - 1; n >= 0; n--) if (!roots.has(f(node(edges[n], "a")))) edges.splice(n, 1);
+    }
+    // 6. lay the roads
+    let dn = 0;
+    const seen = new Set(), byKey = new Map();
+    for (const e of edges) {
+      for (const s of ["a", "b"]) if (!e[s]) { const k = "mcD" + dn++; J[k] = s === "a" ? e.pa : e.pb; e[s] = k; if (e.l.cls === 1) culdesacs.push(k); }
+      const pk = [e.a, e.b].sort().join("|");
+      if (e.a === e.b || seen.has(pk)) continue;
+      seen.add(pk);
+      const step = e.l.drawn ? Math.max(1, Math.round(1 / Math.max(.2, e.len / Math.max(1, e.mid.length + 1)))) : 0;
+      const ctrl = e.l.drawn ? e.mid.filter((q, m) => m % Math.max(1, Math.round(e.mid.length / Math.max(1, Math.round(e.len)))) === 0) : [];
+      const p = addPoly(e.l.name, e.l.cls, e.a, ctrl, e.b, e.l.drawn ? 34 : 110);
+      if (e.l.kind) p.kind = e.l.kind;
+      p.urban = true; p.marina = true;
+      for (const k of [e.a, e.b]) { if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(p); }
+    }
+    // named junctions
+    for (const [nm, spec] of Object.entries(MC.named || {})) {
+      const at = mcW(spec.at); let best = null, bd = Infinity;
+      for (const [k, ps] of byKey) if (ps.some(p => p.name === spec.road) && k.startsWith("mc")) { const n = J[k], d = Math.hypot(n[0] - at[0], n[1] - at[1]); if (d < bd) { bd = d; best = k; } }
+      if (best) alias[nm] = best;
+    }
+    // 7. traffic lights where main roads meet; the fountain roundabout
+    const ronds = (MC.roundabouts || []).map(mcW);
+    for (const [k, ps] of byKey) {
+      if (!k.startsWith("mc") || k.startsWith("mcD")) continue;
+      const n = J[k];
+      if (ronds.some(r => Math.hypot(r[0] - n[0], r[1] - n[1]) < 1.6)) { miniRb.push({ key: k, x: n[0] * B, y: n[1] * B, r: 104, isl: 60, plaza: true }); continue; }
+      const majors = new Set(ps.filter(p => p.cls >= 2).map(p => p.name));
+      if (majors.size < 2 || ps.length < 3) continue; // a road that only changes its name here needs no lights
+      const pn = pnodes.get(k), top = [...ps].sort((a, b) => b.cls - a.cls || b.len - a.len)[0];
+      signals.set(k, { key: k, x: pn.x, y: pn.y, off: hash(Math.round(n[0] * 10), Math.round(n[1] * 10), 5) * 26, main: new Set(ps.filter(p => p.name === top.name).map(p => p.id)) });
+    }
+  }
   const armCache = new Map();
   function sigArms(key) { // the roads meeting at a signalised junction: direction out of it and half width
     if (armCache.has(key)) return armCache.get(key);
@@ -715,7 +961,7 @@ const World = (() => {
     return k >= 14 && k < 23 ? "g" : k >= 23 && k < 25 ? "y" : "r";
   }
   // spatial index of segments by block
-  const polyIndex = new Map();
+  const polyIndex = new Array(cols * rows), NOSEGS = [];
   for (const p of polys) {
     let cum = 0;
     for (let k = 1; k < p.pts.length; k++) {
@@ -725,13 +971,13 @@ const World = (() => {
       const m = HW[p.cls] + 40;
       for (let j = Math.floor((Math.min(q0.y, q1.y) - m) / B); j <= Math.floor((Math.max(q0.y, q1.y) + m) / B); j++)
         for (let i = Math.floor((Math.min(q0.x, q1.x) - m) / B); i <= Math.floor((Math.max(q0.x, q1.x) + m) / B); i++) {
-          const key = i + "," + j;
-          if (!polyIndex.has(key)) polyIndex.set(key, []);
-          polyIndex.get(key).push(sg);
+          if (i < 0 || j < 0 || i >= cols || j >= rows) continue;
+          const key = j * cols + i;
+          (polyIndex[key] || (polyIndex[key] = [])).push(sg);
         }
     }
   }
-  const segsAt = (i, j) => polyIndex.get(i + "," + j) || [];
+  const segsAt = (i, j) => i < 0 || j < 0 || i >= cols || j >= rows ? NOSEGS : polyIndex[j * cols + i] || NOSEGS;
   function segDist(sg, x, y) {
     const dx = sg.x2 - sg.x1, dy = sg.y2 - sg.y1, l2 = dx * dx + dy * dy || 1;
     const t = clamp(((x - sg.x1) * dx + (y - sg.y1) * dy) / l2, 0, 1);
@@ -879,9 +1125,10 @@ const World = (() => {
   function area(x, y) { // broad area for HUD eyebrow
     const r = region(Math.floor(x / B), Math.floor(y / B));
     if (r === "mountain" || r === "plain") return terrainAt(Math.floor(x / B) + .5, Math.floor(y / B) + .5).area;
-    if (r === "ocean") return waterBodyAt(x, y) ? "THE STRAIT" : x / B > 311 ? "EAST OF THE STRAIT" : "SUNDOWN BAY";
-    { const tn = tunnelAt(x, y); if (tn && tn.depth > 30 && tn.d < tn.hw + 10) return "REDROCK RANGE"; }
-    if (water(x, y) && waterBodyAt(x, y)) return "THE STRAIT";
+    { const tn = tunnelAt(x, y); if (tn && tn.depth > 30 && tn.d < tn.hw + 10) return tn.p.marina ? "MARINA CITY" : "REDROCK RANGE"; }
+    { const wb = water(x, y) || r === "ocean" ? waterBodyAt(x, y) : null; if (wb) return wb.id === "strait" ? "THE STRAIT" : inMarina(x / B, y / B) ? "MARINA CITY" : wb.name.toUpperCase(); }
+    if (r === "ocean") return x / B > 311 ? "EAST OF THE STRAIT" : "SUNDOWN BAY";
+    if (r === "city" && inMarina(x / B, y / B)) return "MARINA CITY";
     if (x / B > 311 && r !== "city" && r !== "town") return "EAST OF THE STRAIT";
     return r === "forest" ? "WESTERN HIGHLANDS" : r === "desert" || r === "airport" ? "EASTERN BADLANDS" : r === "town" ? "COUNTY TOWN" : "PALM CITY";
   }
@@ -1031,6 +1278,12 @@ const World = (() => {
       cleanProps();
       return L;
     }
+    if (L.region === "city" && inMarina(ox + .5, oy + .5)) { // Marina City
+      const d = marinaDistrict(ox + .5, oy + .5) || mDistrictAt(ox + .5, oy + .5);
+      L.district = d.id;
+      marinaLot(L, d, { bld, prop, gnd, car, r, parkingRow, trees, lamps, dry });
+      return L;
+    }
     if (L.region === "city" || L.region === "town") {
       const d = L.region === "city" ? cityDistrict(ox, oy) : { id: "town", plaza: "#c7bc9f", w: { houses: 5, shops: 2, park: 1, gas: 1 } };
       L.district = d.id;
@@ -1146,6 +1399,134 @@ const World = (() => {
     return L;
   }
 
+  // ---------------------------------------------------------------- Marina City blocks
+  // Buildings line the streets, squared up to the road in front of them and facing it; then the rest of
+  // the block fills in, in the district's style. A building turned to its street keeps an axis-aligned
+  // box (x, y, w, h) for anything that only needs a rough footprint, plus its centre, size and angle.
+  const MSTYLE = {
+    shophouse: { front: [26, 38, 56, 74], gap: [0, 4], set: 4, floors: [2, 3], kinds: ["shophouse"], fill: .92, lat: [32, 76], fillSize: [32, 32, 62, 70], fillKinds: ["shophouse"], trees: 0 },
+    tower: { front: [100, 150, 96, 140], gap: [30, 60], set: 16, floors: [20, 44], kinds: ["tower", "office", "tower"], fill: .55, lat: [160, 160], fillSize: [90, 130, 90, 130], fillKinds: ["tower", "office"], ground: "plaza", trees: .35 },
+    mall: { front: [170, 240, 100, 150], gap: [30, 50], set: 12, floors: [5, 8], kinds: ["mall", "mall", "hotel"], fill: .5, lat: [180, 170], fillSize: [100, 150, 90, 140], fillKinds: ["hotel", "tower"], ground: "plaza", trees: .7 },
+    hotel: { front: [120, 180, 90, 130], gap: [40, 70], set: 14, floors: [12, 30], kinds: ["hotel", "mall", "tower"], fill: .5, lat: [170, 160], fillSize: [90, 140, 80, 120], fillKinds: ["hotel"], ground: "plaza", trees: .6 },
+    civic: { front: [110, 170, 64, 100], gap: [50, 80], set: 26, floors: [2, 4], kinds: ["civic"], fill: .35, lat: [170, 150], fillSize: [80, 120, 56, 84], fillKinds: ["civic"], ground: "lawn", trees: 1 },
+    garden: { front: [80, 120, 60, 90], gap: [120, 200], set: 30, floors: [2, 8], kinds: ["glass", "hotel"], fill: 0, lat: [200, 200], fillSize: [60, 90, 60, 90], fillKinds: ["glass"], ground: "lawn", trees: 1.6 },
+    hdb: { front: [150, 210, 40, 52], gap: [40, 60], set: 22, floors: [10, 16], kinds: ["hdb"], fill: .85, lat: [210, 104], fillSize: [160, 190, 42, 50], fillKinds: ["hdb"], ground: "lawn", trees: 1 },
+    condo: { front: [70, 100, 70, 100], gap: [40, 70], set: 24, floors: [14, 30], kinds: ["apartment", "tower"], fill: .6, lat: [130, 150], fillSize: [64, 90, 64, 90], fillKinds: ["apartment"], ground: "lawn", trees: 1, pool: .5 },
+    port: { front: [150, 220, 80, 110], gap: [30, 40], set: 14, floors: [2, 3], kinds: ["warehouse"], fill: .75, lat: [62, 32], fillSize: [56, 56, 24, 24], fillKinds: ["container"], ground: "yard", trees: 0 }
+  };
+  const SHOP_COLS = ["#d98b5f", "#7fb3a5", "#e3c06b", "#c9767a", "#8fa9cf", "#e6d3a8", "#a3c47a", "#d9a2c2", "#7a9e9a", "#e8a66b"];
+  const obbCorners = b => { const hx = b.lw / 2, hy = b.lh / 2; return [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]].map(([a, d]) => [b.cx + a * b.cs - d * b.sn, b.cy + a * b.sn + d * b.cs]); };
+  const inOBB = (b, x, y, r = 0) => { const dx = x - b.cx, dy = y - b.cy; return Math.abs(dx * b.cs + dy * b.sn) < b.lw / 2 + r && Math.abs(-dx * b.sn + dy * b.cs) < b.lh / 2 + r; };
+  function segRectDist(sg, b) { // distance from a road segment to a turned rectangle (0 if they cross)
+    const tl = (x, y) => { const dx = x - b.cx, dy = y - b.cy; return [dx * b.cs + dy * b.sn, -dx * b.sn + dy * b.cs]; };
+    const [px, py] = tl(sg.x1, sg.y1), [qx, qy] = tl(sg.x2, sg.y2), hx = b.lw / 2, hy = b.lh / 2;
+    const ptRect = (x, y) => Math.hypot(Math.max(0, Math.abs(x) - hx), Math.max(0, Math.abs(y) - hy));
+    // crossing: clip the segment against the rectangle
+    let t0 = 0, t1 = 1;
+    const dx = qx - px, dy = qy - py;
+    for (const [pp, qq] of [[-dx, px + hx], [dx, hx - px], [-dy, py + hy], [dy, hy - py]]) {
+      if (Math.abs(pp) < 1e-9) { if (qq < 0) { t0 = 2; break; } continue; }
+      const t = qq / pp;
+      if (pp < 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t);
+    }
+    if (t0 <= t1) return 0;
+    const segPt = (x, y) => { const l2 = dx * dx + dy * dy || 1, t = clamp(((x - px) * dx + (y - py) * dy) / l2, 0, 1); return Math.hypot(x - px - dx * t, y - py - dy * t); };
+    return Math.min(ptRect(px, py), ptRect(qx, qy), segPt(-hx, -hy), segPt(hx, -hy), segPt(hx, hy), segPt(-hx, hy));
+  }
+  function obbOverlap(a, b, gap = 0) { // separating axis test for two turned rectangles
+    const ca = obbCorners(a), cb = obbCorners(b);
+    for (const [ux, uy] of [[a.cs, a.sn], [-a.sn, a.cs], [b.cs, b.sn], [-b.sn, b.cs]]) {
+      const pa = ca.map(([x, y]) => x * ux + y * uy), pb = cb.map(([x, y]) => x * ux + y * uy);
+      if (Math.max(...pa) + gap < Math.min(...pb) || Math.max(...pb) + gap < Math.min(...pa)) return false;
+    }
+    return true;
+  }
+  const cumOf = p => p.cum || (p.cum = p.pts.reduce((acc, q, k) => { acc.push(k ? acc[k - 1] + Math.hypot(q.x - p.pts[k - 1].x, q.y - p.pts[k - 1].y) : 0); return acc; }, []));
+  function walkPoly(p, t) { // point and unit direction at distance t along a road
+    const cm = cumOf(p);
+    let k = 1; while (k < cm.length - 1 && cm[k] < t) k++;
+    const a = p.pts[k - 1], b = p.pts[k], l = cm[k] - cm[k - 1] || 1, f = clamp((t - cm[k - 1]) / l, 0, 1);
+    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, ux: (b.x - a.x) / l, uy: (b.y - a.y) / l };
+  }
+  function marinaLot(L, d, h) {
+    const st = MSTYLE[d.style] || MSTYLE.hdb, r = h.r;
+    if (st.ground) h.gnd(L.x, L.y, B, B, st.ground);
+    const placed = [], x0 = L.x + 3, y0 = L.y + 3, x1 = L.x + B - 3, y1 = L.y + B - 3;
+    const roads = [...new Set([-1, 0, 1].flatMap(dj => [-1, 0, 1].flatMap(di => segsAt(L.i + di, L.j + dj).map(sg => sg.p))))].filter(p => p.kind !== "tunnel").sort((a, b) => a.id - b.id);
+    const mk = (cx, cy, lw, lh, rot) => ({ cx, cy, lw, lh, rot, cs: Math.cos(rot), sn: Math.sin(rot) });
+    const inside = b => obbCorners(b).every(([x, y]) => x > x0 && x < x1 && y > y0 && y < y1);
+    const clear = b => { // off every road (by exact distance to the rectangle), dry, and clear of the other buildings
+      const pts = obbCorners(b); pts.push([b.cx, b.cy]);
+      if (pts.some(([x, y]) => water(x, y) || miniAt(x, y, 20))) return false;
+      const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]);
+      for (let j = Math.floor(Math.min(...ys) / B); j <= Math.floor(Math.max(...ys) / B); j++) for (let i = Math.floor(Math.min(...xs) / B); i <= Math.floor(Math.max(...xs) / B); i++)
+        for (const sg of segsAt(i, j)) {
+          if (sg.p.kind === "tunnel" && Math.min(sg.cum, sg.p.len - sg.cum) > PORTAL_CLEAR) continue;
+          if (segRectDist(sg, b) < sg.hw + SIDEWALK - 2) return false;
+        }
+      return !placed.some(o => obbOverlap(o, b, 6));
+    };
+    const place = (b, style, extra = {}) => {
+      const cs = obbCorners(b), xs = cs.map(q => q[0]), ys = cs.map(q => q[1]);
+      const bb = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), ...b, style, floors: 1, solid: true, ...extra };
+      placed.push(bb); L.buildings.push(bb); return bb;
+    };
+    const span = (lo, hi, v) => lo + (hi - lo) * v;
+    const fl = v => Math.round(span(st.floors[0], st.floors[1], v));
+    // along each road, both sides, buildings facing the street; sizes come from the road itself, so a
+    // building cut by a block edge is cut the same way from either side
+    let dom = null;
+    for (const p of roads) {
+      const cm = cumOf(p), len = cm[cm.length - 1], o0 = HW[p.cls] + SIDEWALK + st.set;
+      for (const side of [-1, 1]) {
+        let t = hash(p.id, side, 401) * 20, n = 0;
+        while (t < len) {
+          const v1 = hash(p.id * 7 + n, side, 402), v2 = hash(p.id * 7 + n, side, 403), v3 = hash(p.id * 7 + n, side, 404);
+          let w = span(st.front[0], st.front[1], v1), dep = span(st.front[2], st.front[3], v2);
+          const q = walkPoly(p, t + w / 2), nx = -q.uy * side, ny = q.ux * side;
+          const far = Math.abs(q.x + nx * (o0 + dep / 2) - (L.x + B / 2)) > B / 2 + w || Math.abs(q.y + ny * (o0 + dep / 2) - (L.y + B / 2)) > B / 2 + w;
+          if (!far) {
+            const rot = Math.atan2(nx, -ny);
+            for (const f of [1, .78, .6]) { // shrink to fit the block
+              const b = mk(q.x + nx * (o0 + dep * f / 2), q.y + ny * (o0 + dep * f / 2), w * f, dep * f, rot);
+              const cIn = b.cx > L.x && b.cx < L.x + B && b.cy > L.y && b.cy < L.y + B;
+              if (!cIn) break;
+              if (inside(b) && clear(b)) {
+                const kind = pick(st.kinds, v3);
+                place(b, kind, { floors: fl(hash(n, p.id, 405)), roof: kind === "shophouse" ? pick(SHOP_COLS, hash(n, p.id, 406)) : kind === "hdb" ? "#d9d4c4" : undefined, facade: kind === "shophouse" ? pick(SHOP_COLS, hash(n, p.id, 407)) : undefined });
+                if (!dom) dom = rot;
+                break;
+              }
+            }
+          }
+          t += w + span(st.gap[0], st.gap[1], v3); n++;
+        }
+      }
+    }
+    // the back of the block: rows on a lattice squared to the district's grid, the same across every block
+    if (st.fill) {
+      const ga = d.grid[0] * Math.PI / 180, ux = Math.cos(ga), uy = Math.sin(ga), su = st.lat[0], sv = st.lat[1], cx = L.x + B / 2, cy = L.y + B / 2;
+      const a0 = Math.floor((cx * ux + cy * uy) / su), b0 = Math.floor((-cx * uy + cy * ux) / sv), ra = Math.ceil(B * .75 / su) + 1, rb = Math.ceil(B * .75 / sv) + 1;
+      for (let a = a0 - ra; a <= a0 + ra; a++) for (let bq = b0 - rb; bq <= b0 + rb; bq++) {
+        if (hash(a, bq, 411 + d.id.length) > st.fill) continue;
+        const px = (a + .5) * su * ux - (bq + .5) * sv * uy, py = (a + .5) * su * uy + (bq + .5) * sv * ux;
+        if (px < L.x || px >= L.x + B || py < L.y || py >= L.y + B) continue;
+        const w = span(st.fillSize[0], st.fillSize[1], hash(a, bq, 412)), dep = span(st.fillSize[2], st.fillSize[3], hash(a, bq, 413));
+        const b = mk(px, py, w, dep, ga);
+        if (!inside(b) || !clear(b)) continue;
+        const kind = pick(st.fillKinds, hash(a, bq, 414)), v = hash(a, bq, 415);
+        place(b, kind, { floors: kind === "container" ? 0 : fl(v), color: kind === "container" ? pick(["#a8553f", "#3f6b80", "#6b7b3f", "#c08a3a", "#7b4f6b", "#5b6770"], v) : undefined, roof: kind === "shophouse" ? pick(SHOP_COLS, v) : kind === "hdb" ? "#d9d4c4" : undefined, facade: kind === "shophouse" ? pick(SHOP_COLS, hash(a, bq, 416)) : undefined });
+        if (st.pool && hash(a, bq, 417) < st.pool) { const pb = mk(px - uy * (dep / 2 + 30), py + ux * (dep / 2 + 30), 50, 26, ga); if (inside(pb) && clear(pb)) place(pb, "pool", { floors: 0, solid: false }); }
+      }
+    }
+    // street trees and trees in the gardens
+    for (let k = 0; k < st.trees * 14; k++) {
+      const x = L.x + 12 + r() * (B - 24), y = L.y + 12 + r() * (B - 24);
+      if (roadAt(x, y, 14) || placed.some(b => inOBB(b, x, y, 12))) continue;
+      h.prop(x, y, d.style === "garden" || d.style === "civic" ? pick(["oak", "oak", "palm"], r()) : pick(["oak", "palm"], r()), { s: .8 + r() * .5 });
+    }
+    L.type = "marina-" + d.style;
+  }
   function urbanLot(L, inn, d, h) {
     const { bld, prop, gnd, car, r, parkingRow, trees } = h;
     const { x, y, w, h: hh } = inn;
@@ -1509,7 +1890,7 @@ const World = (() => {
 
   // ---------------------------------------------------------------- collision
   function solidAt(L, x, y, r) {
-    for (const b of L.buildings) if (b.solid && x > b.x - r && x < b.x + b.w + r && y > b.y - r && y < b.y + b.h + r) return b;
+    for (const b of L.buildings) if (b.solid && x > b.x - r && x < b.x + b.w + r && y > b.y - r && y < b.y + b.h + r && (b.rot == null || inOBB(b, x, y, r))) return b;
     for (const p of L.props) if (p.r && (x - p.x) * (x - p.x) + (y - p.y) * (y - p.y) < (p.r + r) * (p.r + r)) return p;
     return null;
   }
@@ -1537,7 +1918,7 @@ const World = (() => {
     if (x < 0 || y < 0 || x > width || y > height) return true;
     { const tn = tunnelAt(x, y); if (tn && tn.depth > 10) return tn.d > tn.hw + TUNNEL_WALL; }
     const L = lot(Math.floor(x / B), Math.floor(y / B));
-    for (const b of L.buildings) if (b.solid && b.floors > 0 && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) return true;
+    for (const b of L.buildings) if (b.solid && b.floors > 0 && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && (b.rot == null || inOBB(b, x, y))) return true;
     return false;
   }
   function eachNear(x, y, rx, ry, fn) {
@@ -1683,7 +2064,7 @@ const World = (() => {
     { id: "dunes", name: "Redrock Rally", kind: "Desert rally", via: [[213, 100], [213, 102], "mesaJ", "mesaFar", JN("rampE152"), JN("beltMesa"), "mesaJ", [213, 102], [213, 100]], laps: 1, prize: 2400, model: "rancher" },
     { id: "drag", name: "Airfield Drag", kind: "Drag race", points: [[201 * B, 50 * B], [228.5 * B, 50 * B]], laps: 1, prize: 900, model: "phantom" },
     { id: "boonlay", name: "Boon Lay Sprint", kind: "Arterial sprint", via: ["blw1", "blw4", "blw7", "blw10", "blw12"], laps: 1, prize: 2000, model: "velo" },
-    { id: "strait", name: "Strait Run", kind: "Tunnel & bridge sprint", via: ["redrockJ", "tunnelW", "tunnelE", "bridgeE", "causewayE", "causewayW", "redrockJ"], laps: 1, prize: 3500, model: "comet", newRoads: true },
+    { id: "strait", name: "Strait Run", kind: "Tunnel & bridge sprint", via: ["redrockJ", "tunnelW", "tunnelE", "bridgeE", "wchNorth", "wchSouth", "causewayE", "causewayW", "redrockJ"], laps: 1, prize: 3500, model: "comet", newRoads: true },
     { id: "tour", name: "Sundown Grand Tour", kind: "Cross-county", via: [[118, 72], rampGrid.rampN118, JN("rampN118"), JN("beltNW"), [19, 60], [19, 66], [24, 66], JN("rampW88"), rampGrid.rampW88, [118, 88], [118, 72]], laps: 1, prize: 5000, model: "velo" }
   ];
   const raceCache = new Map();
@@ -1698,7 +2079,7 @@ const World = (() => {
     } else {
       for (let k = 0; k + 1 < rc.via.length; k++) {
         // races from before the link keep to the roads they were designed on
-        const seg = findPath(rc.via[k], rc.via[k + 1], 200000, rc.newRoads ? Infinity : LEGACY_POLYS);
+        const seg = findPath(JN(rc.via[k]), JN(rc.via[k + 1]), 200000, rc.newRoads ? Infinity : LEGACY_POLYS);
         if (!seg) return null;
         points = points.concat(points.length ? seg.slice(1) : seg);
       }
@@ -1749,7 +2130,7 @@ const World = (() => {
     polys, pnodes, attach, link, polyAt, polyName, nearestPoly, polyLane, segsAt, nearestAny, roadSpot, gkey,
     ZONES, zoneAt, isRoundabout, roundabouts, RB, ISLAND, culdesacs, miniRb, MRB, MISLAND, miniAt, miniOf: key => miniRb.find(m2 => m2.key === key) || null, isMiniRb: key => miniRb.some(m2 => m2.key === key), JN,
     signals, sigState, sigArms, inArt, ART_NAME, nearCanal, CANAL,
-    MAP: MD, LABELS: MD.labels, elev, elevGrid, waterBodyAt, terrainAt, inPoly, tunnelAt, LEGACY_POLYS, SIGNS, PORTAL_CLEAR, TUNNEL_WALL,
+    MAP: MD, LABELS: MD.labels, inMarina, marinaDistrict, MDIST, obbCorners, walkPoly, cumOf, elev, elevGrid, waterBodyAt, terrainAt, inPoly, tunnelAt, LEGACY_POLYS, SIGNS, PORTAL_CLEAR, TUNNEL_WALL,
     // does this cell need its water drawn? (cheap test before sampling water() across it)
     nearWaterCell: (i, j, reg = region(i, j)) => nearCanal(i, j) || reg === "beach" || reg === "ocean" || nearWaterBody(i, j) || Math.abs((i + .5) * B - riverX((j + .5) * B)) < 1.6 * B || Math.hypot((i + .5) * B - LAKE.x, (j + .5) * B - LAKE.y) < LAKE.r * 1.3 + B
   };

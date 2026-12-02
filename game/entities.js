@@ -955,9 +955,32 @@ const Ent = (() => {
     p.corner = W.pick(choices, rand());
     p.target = cornerPos(p.corner);
   }
+  // sidewalk walkers: along the pavement beside a curved road, picking a new road at each junction
+  function sidePos(w) { const q = W.walkPoly(w.p, w.t), o = W.HW[w.p.cls] + W.SIDEWALK / 2 + 1; return { x: q.x - q.uy * o * w.side, y: q.y + q.ux * o * w.side }; }
+  function snapSide(p) {
+    const np = W.nearestPoly(p.x, p.y, 400);
+    if (!np || np.p.cls === 3 || np.p.kind) return false;
+    const cm = W.cumOf(np.p), a = np.p.pts[np.k - 1], t = cm[np.k - 1] + Math.hypot(np.x - a.x, np.y - a.y);
+    const q = W.walkPoly(np.p, t), side = (p.x - q.x) * -q.uy + (p.y - q.y) * q.ux >= 0 ? 1 : -1;
+    p.walk = { p: np.p, t, side, fwd: rand() < .5 };
+    p.corner = null; p.target = sidePos(p.walk); p.state = "walk";
+    return true;
+  }
+  function nextSide(p) {
+    const w = p.walk, len = W.cumOf(w.p)[w.p.pts.length - 1];
+    w.t += w.fwd ? 60 : -60;
+    if (w.t > len - 24 || w.t < 24) { // at a junction: carry on along another road
+      const key = w.fwd ? w.p.b : w.p.a, n = W.pnodes.get(key), opts = n ? n.adj.filter(o => o.p !== w.p && o.p.cls < 3 && !o.p.kind) : [];
+      if (opts.length && rand() < .85) { const o = W.pick(opts, rand()); w.p = o.p; w.fwd = o.fwd; w.t = o.fwd ? 30 : W.cumOf(o.p)[o.p.pts.length - 1] - 30; if (rand() < .3) w.side = -w.side; }
+      else { w.fwd = !w.fwd; w.t = clamp(w.t, 24, len - 24); }
+    }
+    p.target = sidePos(w);
+  }
   function snapCorner(p) {
     const n = W.nearestNode(p.x, p.y, 2);
+    if (!n && snapSide(p)) return;
     if (!n) { p.state = "stand"; return; }
+    p.walk = null;
     p.corner = { i: n[0], j: n[1], sx: p.x >= n[0] * B ? 1 : -1, sy: p.y >= n[1] * B ? 1 : -1 };
     p.target = cornerPos(p.corner);
     p.prevCorner = null;
@@ -994,7 +1017,7 @@ const Ent = (() => {
         if (!p.target) { snapCorner(p); if (p.state !== "walk") return; }
         const d = moveTo(p, p.target.x, p.target.y, p.speed || 34, dt);
         p.running = false;
-        if (d < 4) nextCorner(p);
+        if (d < 4) { if (p.walk) nextSide(p); else nextCorner(p); }
         // dodge speeding player car
         if (pl.car && speedOf(pl.car) > 120) {
           const dd = hyp(pl.car.x - p.x, pl.car.y - p.y);
@@ -1092,7 +1115,12 @@ const Ent = (() => {
     }
     if (!W.urban(reg)) return;
     const n = W.nearestNode(x, y, 1);
-    if (!n) return;
+    if (!n) { // no street corners here (curved and angled streets): walk the pavement instead
+      const p = spawnPed(x, y, { speed: 28 + rand() * 14 });
+      if (!snapSide(p) || W.blocked(p.target.x, p.target.y, 5) || W.water(p.target.x, p.target.y)) { peds.splice(peds.indexOf(p), 1); return; }
+      p.x = p.target.x; p.y = p.target.y; nextSide(p);
+      return;
+    }
     const c = { i: n[0], j: n[1], sx: rand() < .5 ? 1 : -1, sy: rand() < .5 ? 1 : -1 };
     const pos = cornerPos(c);
     if (W.blocked(pos.x, pos.y, 5) || W.water(pos.x, pos.y)) return;

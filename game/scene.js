@@ -76,7 +76,10 @@ const Scene = (() => {
     if (nearW) { m.fillStyle = "#4f93a0"; for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) if (W.water(i * B + a * 20 + 10, j * B + b * 20 + 10)) m.fillRect(a * 2, b * 2, 2, 2); }
     const L = W.lot(i, j);
     m.fillStyle = reg === "forest" ? "#4f6648" : reg === "mountain" ? "#6e432c" : "#6c7166";
-    for (const b of L.buildings) if (b.floors) m.fillRect((b.x - i * B) * k, (b.y - j * B) * k, Math.max(1, b.w * k), Math.max(1, b.h * k));
+    for (const b of L.buildings) if (b.floors) {
+      if (b.rot != null) { m.beginPath(); W.obbCorners(b).forEach(([x, y], n) => n ? m.lineTo((x - i * B) * k, (y - j * B) * k) : m.moveTo((x - i * B) * k, (y - j * B) * k)); m.fill(); }
+      else m.fillRect((b.x - i * B) * k, (b.y - j * B) * k, Math.max(1, b.w * k), Math.max(1, b.h * k));
+    }
     m.fillStyle = "#e3dbc0";
     const seg = (cl, v, x, y) => { const w = Math.max(1.4, W.HW[cl] * 2 * k * .9); if (v) m.fillRect(x - w / 2, y, w, S); else m.fillRect(x, y - w / 2, S, w); };
     for (const [ii, x] of [[i, 0], [i + 1, S]]) { const cl = W.vroad(ii, j); if (cl) seg(cl, true, x, 0); }
@@ -131,7 +134,7 @@ const Scene = (() => {
     for (const k in DCOL) DRGB[k] = rgbOf(DCOL[k]);
     const put = (x, y, c) => { const o = (y * NX + x) * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255; };
     for (let j = 0; j < W.rows; j++) for (let i = 0; i < W.cols; i++) {
-      const r = W.region(i, j), wet = W.nearWaterCell(i, j, r), c = r === "city" ? DRGB[W.cityDistrict(i, j).id] : COL[r];
+      const r = W.region(i, j), wet = W.nearWaterCell(i, j, r), cd = r === "city" ? W.cityDistrict(i, j) : null, c = cd ? DRGB[cd.id] || (DRGB[cd.id] = rgbOf(cd.color || "#8d8f80")) : COL[r];
       for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
         const x = (i + a / 2 + .25) * B, y = (j + b / 2 + .25) * B;
         put(i * 2 + a, j * 2 + b, wet && W.water(x, y) ? WAT : r === "mountain" ? mtnRGB(x, y) : c);
