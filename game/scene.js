@@ -51,7 +51,7 @@ const Scene = (() => {
     const m = cv.getContext("2d");
     const reg = W.region(i, j);
     m.fillStyle = MAP_COL[reg]; m.fillRect(0, 0, S, S);
-    const nearW = reg === "beach" || reg === "ocean" || Math.abs((i + .5) * B - W.riverX((j + .5) * B)) < 1.6 * B || hyp((i + .5) * B - W.LAKE.x, (j + .5) * B - W.LAKE.y) < W.LAKE.r * 1.3 + B;
+    const nearW = W.nearCanal(i, j) || reg === "beach" || reg === "ocean" || Math.abs((i + .5) * B - W.riverX((j + .5) * B)) < 1.6 * B || hyp((i + .5) * B - W.LAKE.x, (j + .5) * B - W.LAKE.y) < W.LAKE.r * 1.3 + B;
     if (nearW) { m.fillStyle = "#4f93a0"; for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) if (W.water(i * B + a * 20 + 10, j * B + b * 20 + 10)) m.fillRect(a * 2, b * 2, 2, 2); }
     const L = W.lot(i, j);
     m.fillStyle = reg === "forest" ? "#4f6648" : "#6c7166";
@@ -63,7 +63,7 @@ const Scene = (() => {
     const segs = W.segsAt(i, j);
     if (segs.length) {
       m.save(); m.translate(-i * B * k, -j * B * k); m.lineCap = "round";
-      for (const sg of segs) { m.strokeStyle = sg.cls === 3 ? "#f2c27a" : "#e3dbc0"; m.lineWidth = Math.max(1.6, sg.hw * 2 * k * .9); m.beginPath(); m.moveTo(sg.x1 * k, sg.y1 * k); m.lineTo(sg.x2 * k, sg.y2 * k); m.stroke(); }
+      for (const sg of segs) { m.strokeStyle = sg.p.arterial ? "#f6dcaa" : sg.cls === 3 ? "#f2c27a" : "#e3dbc0"; m.lineWidth = Math.max(1.6, sg.hw * 2 * k * .9); m.beginPath(); m.moveTo(sg.x1 * k, sg.y1 * k); m.lineTo(sg.x2 * k, sg.y2 * k); m.stroke(); }
       m.restore();
     }
     for (const [a, b] of [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]]) if (W.isRoundabout(a, b)) { m.fillStyle = "#e3dbc0"; m.beginPath(); m.arc((a - i) * S, (b - j) * S, 6.5, 0, 7); m.fill(); m.fillStyle = "#6f8a5a"; m.beginPath(); m.arc((a - i) * S, (b - j) * S, 2.6, 0, 7); m.fill(); }
@@ -95,7 +95,7 @@ const Scene = (() => {
     }
     m.lineCap = "round"; m.lineJoin = "round";
     for (const p of W.polys) {
-      m.strokeStyle = p.cls === 3 ? "#f2c27a" : p.cls === 2 ? "#efe6c8" : "#e8dcb4";
+      m.strokeStyle = p.arterial ? "#f6dcaa" : p.cls === 3 ? "#f2c27a" : p.cls === 2 ? "#efe6c8" : "#e8dcb4";
       m.lineWidth = p.cls === 3 ? 3.2 : p.cls === 2 ? 2 : 1.6;
       m.beginPath(); p.pts.forEach((q, k) => k ? m.lineTo(q.x / B * s, q.y / B * s) : m.moveTo(q.x / B * s, q.y / B * s)); m.stroke();
     }
@@ -199,6 +199,15 @@ const Scene = (() => {
   }
   function trafficLights(t) {
     if (view.zoom < .7) return;
+    for (const q of W.signals.values()) {
+      if (q.x < view.left - 200 || q.x > view.left + view.w + 200 || q.y < view.top - 200 || q.y > view.top + view.h + 200) continue;
+      for (const arm of W.sigArms(q.key)) {
+        const ux = Math.cos(arm.a), uy = Math.sin(arm.a), st = W.sigState(q.key, arm.main, G.elapsed);
+        const px = q.x + ux * 66 + uy * (arm.hw + 9), py = q.y + uy * 66 - ux * (arm.hw + 9);
+        A.rect(c, px - 3, py - 3, 6, 6, "#2a2e2b");
+        A.rect(c, px - 2, py - 2, 4, 4, st === "g" ? "#5ff07a" : st === "y" ? "#ffd04a" : "#ff4a3a");
+      }
+    }
     const i0 = Math.floor(view.left / B), i1 = Math.ceil((view.left + view.w) / B), j0 = Math.floor(view.top / B), j1 = Math.ceil((view.top + view.h) / B);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       if (!E.lights(i, j)) continue;

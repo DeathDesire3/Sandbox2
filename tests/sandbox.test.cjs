@@ -89,7 +89,14 @@ test("curved expressways and country roads connect the county", () => {
   for (let j = 40; j < 168; j += 3) for (let i = 70; i < 190; i += 3) { const L = world.lot(i, j); shapes.add(L.sw + "x" + L.sh); }
   for (const sh of ["1x1", "2x1", "1x2", "2x2"]) assert.ok(shapes.has(sh), sh);
   // roundabouts, curvy suburbs with cul-de-sacs, and Y-shaped highway interchanges
-  assert.ok(world.roundabouts.size >= 8 && world.miniRb.length >= 8, "roundabouts");
+  assert.ok(world.roundabouts.size >= 5 && world.roundabouts.size <= 10 && world.miniRb.length >= 8, "roundabouts");
+  // Boon Lay Way: a long arterial with signalised junctions, plus the tilted-grid estate and its canal
+  const blw = world.polys.filter(p => p.name === "Boon Lay Way");
+  assert.ok(blw.length >= 10 && blw.reduce((n, p) => n + p.len, 0) > 100 * world.B, "Boon Lay Way is long");
+  assert.ok(world.signals.size >= 10, "junction lights");
+  assert.ok(world.findPath("blw1", "blw12"), "Boon Lay Way connects");
+  assert.ok(world.ZONES.some(z => z.kind === "tilted"), "tilted estate");
+  assert.ok(world.water((world.CANAL.x1 + world.CANAL.x2) / 2, (world.CANAL.y1 + world.CANAL.y2) / 2), "canal");
   assert.ok(world.ZONES.some(z => z.kind === "plaza") && world.ZONES.some(z => z.kind === "oldtown"), "plazas and old town");
   for (const z of world.ZONES) for (const k of world.pnodes.keys()) if (k.startsWith(z.id)) assert.ok(world.findPath([100, 128], k), k + " reachable");
   assert.ok(world.culdesacs.length >= 10, "cul-de-sacs");

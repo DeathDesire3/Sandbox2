@@ -48,7 +48,7 @@ Then open **http://localhost:8000**. From a phone on the same Wi-Fi, use your co
 
 ## What's in the county
 
-- **Huge map.** 256 × 192 blocks (82 × 61 km of game units). The city alone is 120 × 128 blocks, with uneven block sizes, downtown towers, a river with bridges, and a beach with a pier. The 6-lane **Sundown Beltway** rings the city, with Y-shaped exits and entrance ramps at each interchange. Streets mix grid blocks with traffic lights, T-junctions and roundabouts, six curvy suburbs with cul-de-sacs, two star-shaped "circus" plazas with fountains, and the crooked lanes of Old Harbor. Routes 1 and 9 and winding country roads link it to the towns. Out in the county are the Pinecrest and Dustwater towns, Mirror Lake, mesas and Redrock Airfield.
+- **Huge map.** 256 × 192 blocks (82 × 61 km of game units). The city alone is 120 × 128 blocks, with uneven block sizes, downtown towers, a river with bridges, and a beach with a pier. The 6-lane **Sundown Beltway** rings the city, with Y-shaped exits and entrance ramps at each interchange. Streets mix grid blocks with traffic lights, T-junctions and roundabouts, six curvy suburbs with cul-de-sacs, a star-shaped "circus" plaza with a fountain, the crooked lanes of Old Harbor and Marina Quarter, and Tannery Works, a tilted-grid industrial estate with a canal. **Boon Lay Way**, a long 6-lane road with a tree-lined median and traffic lights, curves right across the city. Routes 1 and 9 and winding country roads link it to the towns. Out in the county are the Pinecrest and Dustwater towns, Mirror Lake, mesas and Redrock Airfield.
 - **Living streets.** Traffic follows lanes, stops at red lights and honks at you. Pedestrians walk the sidewalks, cross at crosswalks, panic at gunfire, and some swing back.
 - **Cars.** 16 models: compacts, muscle, sports, super and hyper cars, SUVs, pickups, a dune buggy, vans, trucks, a bus, police, an ambulance and a motorbike. They drift, take damage, smoke, catch fire and explode. Ramps launch you for stunt bonuses.
 - **Combat.** Fists, pistol, SMG, shotgun, rifle, RPG and grenades, plus body armor.
@@ -60,7 +60,7 @@ Then open **http://localhost:8000**. From a phone on the same Wi-Fi, use your co
   - Three car dealers with a 12-car garage.
   - Five buyable properties.
   - Hospitals, food stands, and marts you can rob.
-- **Races.** Ten race circles. Stop in one to trigger a letterbox flyover cutscene and a 3-2-1 countdown, then race three AI rivals for cash. Routes run through the city, across the bridges, along Ocean Drive, around the Beltway, through the forest and desert, down the airfield drag strip, and on a cross-county Grand Tour.
+- **Races.** Eleven race circles. Stop in one to trigger a letterbox flyover cutscene and a 3-2-1 countdown, then race three AI rivals for cash. Routes run through the city, across the bridges, along Ocean Drive, around the Beltway, through the forest and desert, down the airfield drag strip, and on a cross-county Grand Tour.
 - **Side jobs.** Taxi fares, freight runs from County Dispatch, 50 hidden packages, 8 unique stunt jumps, and weapon and health pickups.
 - **Cheats.** Type them during play. The list is in the Field guide.
 - **Day and night.** Street lamps, headlights, sirens and neon light up the dark. Engine, gun, explosion and siren sounds are synthesized, so there are no audio files.

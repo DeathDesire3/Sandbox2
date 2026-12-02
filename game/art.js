@@ -406,7 +406,7 @@ const Art = (() => {
     c.lineCap = "round"; c.lineJoin = "round";
     const seg = (sg, w, col, off = 0, dash = null) => {
       const dx = sg.x2 - sg.x1, dy = sg.y2 - sg.y1, l = Math.hypot(dx, dy) || 1, nx = -dy / l * off, ny = dx / l * off;
-      c.strokeStyle = col; c.lineWidth = w;
+      c.strokeStyle = col; c.lineWidth = w; c.lineCap = sg.butt ? "butt" : "round";
       if (dash) { c.setLineDash(dash); c.lineDashOffset = sg.cum; c.lineCap = "butt"; }
       c.beginPath(); c.moveTo(sg.x1 + nx, sg.y1 + ny); c.lineTo(sg.x2 + nx, sg.y2 + ny); c.stroke();
       if (dash) { c.setLineDash([]); c.lineCap = "round"; }
@@ -423,13 +423,36 @@ const Art = (() => {
     for (const n of bulbs) { ellipse(c, n.x, n.y, 40, 40, "#686b67"); ellipse(c, n.x, n.y, 9, 9, "#8a9a66"); }
     const minis = W.miniRb.filter(m => m.x > i * B - m.r - 20 && m.x < (i + 1) * B + m.r + 20 && m.y > j * B - m.r - 20 && m.y < (j + 1) * B + m.r + 20);
     for (const m of minis) { ellipse(c, m.x, m.y, m.r + 12, m.r + 12, shoulder); ellipse(c, m.x, m.y, m.r, m.r, "#686b67"); }
+    const sigs = [...W.signals.values()].filter(q => q.x > i * B - 160 && q.x < (i + 1) * B + 160 && q.y > j * B - 160 && q.y < (j + 1) * B + 160);
     for (const sg of segs) {
       if (sg.cls === 1) seg(sg, 2, "#d6bb7e", 0, [12, 12]);
       else if (sg.cls === 2) { seg(sg, 1.6, "#d6bb7e", -2); seg(sg, 1.6, "#d6bb7e", 2); seg(sg, 1.6, "#dedad0", -23, [14, 14]); seg(sg, 1.6, "#dedad0", 23, [14, 14]); }
+      else if (sg.p.arterial) { // planted median with trees, broken at the junctions
+        const mx = (sg.x1 + sg.x2) / 2, my = (sg.y1 + sg.y2) / 2;
+        if (!sigs.some(q => Math.hypot(mx - q.x, my - q.y) < 112)) {
+          seg(sg, 18, "#cfc6ad"); seg(sg, 13, "#7f9a5e");
+          const L = Math.hypot(sg.x2 - sg.x1, sg.y2 - sg.y1) || 1;
+          for (let d = Math.ceil(sg.cum / 96) * 96; d < sg.cum + L; d += 96) {
+            const f = (d - sg.cum) / L, tx = sg.x1 + (sg.x2 - sg.x1) * f, ty = sg.y1 + (sg.y2 - sg.y1) * f;
+            ellipse(c, tx + 3, ty + 3, 8, 8, "#2a2a2233"); ellipse(c, tx, ty, 8, 8, "#4f7a45"); ellipse(c, tx - 2, ty - 2, 4, 4, "#6f9a5c");
+          }
+        }
+        seg(sg, 1.6, "#e8e4d8", -26, [16, 14]); seg(sg, 1.6, "#e8e4d8", 26, [16, 14]);
+        seg(sg, 1.4, "#e8e4d8", -(sg.hw - 4)); seg(sg, 1.4, "#e8e4d8", sg.hw - 4);
+      }
       else {
         seg(sg, 7, "#a9a79a"); seg(sg, 2, "#c9c6b6");
         seg(sg, 1.6, "#e8e4d8", -26, [16, 14]); seg(sg, 1.6, "#e8e4d8", 26, [16, 14]);
         seg(sg, 1.4, "#e8e4d8", -(sg.hw - 4)); seg(sg, 1.4, "#e8e4d8", sg.hw - 4);
+      }
+    }
+    for (const q of sigs) { // signalised junction: clear box, stop bars and zebra crossings
+      ellipse(c, q.x, q.y, 62, 62, "#5c5f5d");
+      for (const arm of W.sigArms(q.key)) {
+        c.save(); c.translate(q.x, q.y); c.rotate(arm.a);
+        rect(c, 70, -(arm.hw - 3), 4, arm.hw - 3, "#ecE8dc");
+        for (let s2 = -arm.hw + 5; s2 < arm.hw - 6; s2 += 11) rect(c, 80, s2, 16, 6, "#e8e4d8");
+        c.restore();
       }
     }
     for (const m of minis) { // repaint the junction over the centre lines, then the island
@@ -505,7 +528,7 @@ const Art = (() => {
       if (W.water(x, y)) rect(c, x, y, 5 + W.hash(i, j, k) * 6, 1, "#8cc4c4");
     }
   }
-  const nearWater = (i, j, reg) => reg === "beach" || reg === "ocean" || Math.abs((i + .5) * B - W.riverX((j + .5) * B)) < 1.6 * B || Math.hypot((i + .5) * B - W.LAKE.x, (j + .5) * B - W.LAKE.y) < W.LAKE.r * 1.3 + B;
+  const nearWater = (i, j, reg) => W.nearCanal(i, j) || reg === "beach" || reg === "ocean" || Math.abs((i + .5) * B - W.riverX((j + .5) * B)) < 1.6 * B || Math.hypot((i + .5) * B - W.LAKE.x, (j + .5) * B - W.LAKE.y) < W.LAKE.r * 1.3 + B;
 
   function tile(i, j) {
     const key = i + "," + j;

@@ -53,9 +53,26 @@ const World = (() => {
   }
   const inRiver = (x, y) => Math.abs(x - riverX(y)) < RIVER + 14 * Math.sin(y * .004);
   const ocean = (x, y) => y > coastY(x) && !onPier(x, y);
+  // Tannery Works: an industrial estate whose streets run on a tilted grid, with a straight canal
+  const TILT = { x0: 150, y0: 96, x1: 174, y1: 120, th: .6, su: 3.4, sv: 2.5 };
+  const CANAL = (() => {
+    const U = [Math.cos(TILT.th), Math.sin(TILT.th)], V = [-Math.sin(TILT.th), Math.cos(TILT.th)], off = 3.5 * TILT.sv;
+    const c0 = [(TILT.x0 + TILT.x1) / 2 + V[0] * off, (TILT.y0 + TILT.y1) / 2 + V[1] * off];
+    let t0 = -1e9, t1 = 1e9;
+    for (const [p, d, lo, hi] of [[c0[0], U[0], TILT.x0 + .9, TILT.x1 - .9], [c0[1], U[1], TILT.y0 + .9, TILT.y1 - .9]]) {
+      const a = (lo - p) / d, b = (hi - p) / d; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+    }
+    return { x1: (c0[0] + U[0] * t0) * B, y1: (c0[1] + U[1] * t0) * B, x2: (c0[0] + U[0] * t1) * B, y2: (c0[1] + U[1] * t1) * B, hw: 96 };
+  })();
+  function canalDist(x, y) {
+    const c = CANAL, dx = c.x2 - c.x1, dy = c.y2 - c.y1, t = Math.max(0, Math.min(1, ((x - c.x1) * dx + (y - c.y1) * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(x - c.x1 - dx * t, y - c.y1 - dy * t);
+  }
+  const inCanal = (x, y) => x > TILT.x0 * B && x < TILT.x1 * B && y > TILT.y0 * B && y < TILT.y1 * B && canalDist(x, y) < CANAL.hw;
+  const nearCanal = (i, j) => i >= TILT.x0 - 1 && i <= TILT.x1 && j >= TILT.y0 - 1 && j <= TILT.y1 && canalDist((i + .5) * B, (j + .5) * B) < CANAL.hw + B;
   function water(x, y) {
     if (onPier(x, y)) return false;
-    return y > coastY(x) || inRiver(x, y) || inLake(x, y);
+    return y > coastY(x) || inRiver(x, y) || inLake(x, y) || inCanal(x, y);
   }
 
   const wild = (i, j) => i + j * .55 + 7 * Math.sin(j * .09) + 5 * Math.sin(i * .07 + 1) < 150 ? "forest" : "desert";
@@ -113,10 +130,10 @@ const World = (() => {
     V("drivein", "Starlite Drive-In", "Outdoor cinema", "landmark", "star", "#efb3a4", 86, 140, { span: 2 }),
     V("westmart", "West End Mart", "Convenience store", "mart", "bag", "#ffd67c", 81, 119),
     V("dispatch", "County Dispatch", "Freight depot", "dispatch", "box", "#ffd67c", 168, 87),
-    V("riverspray", "Riverside Respray", "Respray & mods", "spray", "spray", "#9edacc", 170, 111),
+    V("riverspray", "Riverside Respray", "Respray & mods", "spray", "spray", "#9edacc", 176, 114),
     V("harbor", "Harbor Arms", "Gun store", "guns", "target", "#f5a9aa", 166, 131),
     V("yard", "East Foundry Yard", "Steelworks", "landmark", "box", "#e6b991", 180, 94, { span: 2 }),
-    V("tacos", "Taco Loco", "Food", "food", "food", "#ffc27a", 172, 103),
+    V("tacos", "Taco Loco", "Food", "food", "food", "#ffc27a", 179, 114),
     V("beachhouse", "Beach House", "Property", "property", "home", "#ffd67c", 120, 167, { price: 45000 }),
     V("pier", "Sundown Pier", "Boardwalk & wheel", "landmark", "pin", "#efb3a4", 132, 170, { noLot: true, mx: 132.5 * B, my: 171.2 * B }),
     V("pinepaint", "Pinecrest Paint", "Respray & mods", "spray", "spray", "#9edacc", 17, 64),
@@ -177,11 +194,15 @@ const World = (() => {
     { id: "mesavista", name: "Mesa Vista", kind: "suburb", x0: 158, y0: 136, x1: 174, y1: 152 },
     { id: "westbrook", name: "Westbrook", kind: "suburb", x0: 86, y0: 96, x1: 102, y1: 120 },
     { id: "eastgate", name: "Eastgate Park", kind: "suburb", x0: 174, y0: 96, x1: 190, y1: 112 },
+    { id: "ridgeview", name: "Ridgeview", kind: "suburb", x0: 86, y0: 56, x1: 102, y1: 72 },
     // star junctions: eight streets meet at a big fountain roundabout
     { id: "circus", name: "Midtown Circus", kind: "plaza", x0: 94, y0: 72, x1: 110, y1: 88 },
-    { id: "fcircus", name: "Foundry Circus", kind: "plaza", x0: 150, y0: 96, x1: 166, y1: 112 },
+    // tilted-grid industrial estate (inspired by Kallang / Geylang Bahru)
+    { id: "tannery", name: "Tannery Works", kind: "tilted", x0: TILT.x0, y0: TILT.y0, x1: TILT.x1, y1: TILT.y1, tilt: TILT },
     // crooked old streets on a warped lattice, with T-junctions and mini roundabouts
-    { id: "oldharbor", name: "Old Harbor", kind: "oldtown", x0: 110, y0: 136, x1: 134, y1: 152 }
+    { id: "oldharbor", name: "Old Harbor", kind: "oldtown", x0: 110, y0: 136, x1: 134, y1: 152 },
+    { id: "marina", name: "Marina Quarter", kind: "oldtown", x0: 134, y0: 144, x1: 150, y1: 168, noMini: true,
+      rows: ["Wharf Street", "Pier Row", "Salt Lane", "Gull Street", "Tide Row"], cols: ["Sail Lane", "Net Street", "Compass Lane"] }
   ];
   const roundabouts = new Set(), RB = 64, ISLAND = 24; // filled in after the races are routed
   const miniRb = [], MRB = 42, MISLAND = 15; // roundabouts at free junctions: { key, x, y, r, isl }
@@ -190,11 +211,32 @@ const World = (() => {
   const zoneLineV = (i, j) => ZONES.some(z => i > z.x0 && i < z.x1 && j >= z.y0 && j < z.y1);
   const zoneLineH = (i, j) => ZONES.some(z => j > z.y0 && j < z.y1 && i >= z.x0 && i < z.x1);
 
+  const AVE_V = ["Pioneer Ave", "Westgate Blvd", "Alder Ave", "Birch Ave", "Cedar Ave", "Dune Ave", "Elm Ave", "Fig Ave", "Grove Ave", "Holly Ave", "Iris Ave", "Juniper Ave", "Kingsway", "Laurel Ave", "Mesa Ave", "Navy Ave", "Eastgate Blvd", "Frontier Blvd"];
+  const AVE_H = ["Summit Road", "Ridge Road", "Terrace Ave", "Crown Ave", "Hillcrest Ave", "Grand Ave", "Union Ave", "Market St", "Commerce Ave", "Central Ave", "Mission Ave", "Harbor Ave", "Palm Boulevard", "Sunset Ave", "Marina Ave", "Seaview Ave", "Coral Ave", "Ocean Drive"];
+  const ST_V = ["Ashby", "Bowery", "Carver", "Delmar", "Ellis", "Fulton", "Garnet", "Hayes", "Irving", "Jasper", "Kearny", "Larkin", "Mason", "Noriega", "Ortega", "Pacheco", "Quintara", "Rivera", "Steiner", "Taraval", "Ulloa", "Vicente", "Wawona", "Yorba"];
+
+  // ---------------------------------------------------------------- Boon Lay Way
+  // A long six-lane arterial with a planted median that curves right across the city, from the west
+  // Beltway ramp to the east one: homes in the west, factories in the east, a bridge over the river.
+  // Grid streets inside its corridor are removed; avenues meet it at junctions with traffic lights.
+  const ART_NAME = "Boon Lay Way";
+  const ART_CTRL = [[78, 120], [82, 121.8], [88, 125.2], [94, 129.2], [100, 130.6], [108, 130.8], [117, 131], [127, 131.6], [137, 131.3], [148, 129.8], [158, 128.6], [168, 127.6], [177, 126], [184, 123.4], [188.4, 121], [190, 120]];
+  const ART_PTS = spline(ART_CTRL.map(q => [q[0] * B, q[1] * B]), 24);
+  const artMask = new Set();
+  for (const q of ART_PTS) {
+    const qi = q.x / B, qj = q.y / B;
+    for (let i = Math.floor(qi) - 1; i <= Math.floor(qi) + 1; i++) for (let j = Math.floor(qj) - 1; j <= Math.floor(qj) + 1; j++) {
+      const dx = Math.max(i - qi, 0, qi - i - 1), dy = Math.max(j - qj, 0, qj - j - 1);
+      if (Math.hypot(dx, dy) < .65) artMask.add(i + "," + j);
+    }
+  }
+  const inArt = (i, j) => artMask.has(i + "," + j);
+
   // ---------------------------------------------------------------- roads
   function rawV(i, j) { // vertical segment x=i*B, from node (i,j) to (i,j+1)
     if (i <= 0 || i >= cols || j < 0 || j >= rows) return 0;
     if (inCity(i - 1, j) || inCity(i, j)) {
-      if (zoneLineV(i, j)) return 0;
+      if (zoneLineV(i, j) || inArt(i - 1, j) && inArt(i, j)) return 0;
       const o = i - CITY.x0;
       if (o % 8 === 0) return 2;
       if (o % 2 === 1 && vGone(cellType((o - 1) >> 1, (j - CITY.y0) >> 1), (j - CITY.y0) & 1)) return 0;
@@ -206,7 +248,7 @@ const World = (() => {
   function rawH(i, j) { // horizontal segment y=j*B, from node (i,j) to (i+1,j)
     if (j <= 0 || j >= rows || i < 0 || i >= cols) return 0;
     if (inCity(i, j - 1) || inCity(i, j)) {
-      if (zoneLineH(i, j)) return 0;
+      if (zoneLineH(i, j) || inArt(i, j - 1) && inArt(i, j)) return 0;
       const o = j - CITY.y0;
       if (o % 8 === 0) return 2;
       if (o % 2 === 1 && hGone(cellType((i - CITY.x0) >> 1, (o - 1) >> 1), (i - CITY.x0) & 1)) return 0;
@@ -298,7 +340,8 @@ const World = (() => {
     if (Array.isArray(b)) { const n = pts.length, l = lead(pts[n - 1], pts[n - 2]); db = l.d; pts.splice(n - 1, 0, l.pt); }
     const sp = spline(pts);
     const ka = Array.isArray(a) ? gkey(a[0], a[1]) : a, kb = Array.isArray(b) ? gkey(b[0], b[1]) : b;
-    const p = { id: polys.length, name, cls, a: ka, b: kb, pts: sp, da, db, len: 0 };
+    const mid = sp[sp.length >> 1];
+    const p = { id: polys.length, name, cls, a: ka, b: kb, pts: sp, da, db, len: 0, urban: inCity(Math.floor(mid.x / B), Math.floor(mid.y / B)) };
     for (let k = 1; k < sp.length; k++) p.len += Math.hypot(sp[k].x - sp[k - 1].x, sp[k].y - sp[k - 1].y);
     polys.push(p);
     const na = pnode(ka, pa[0] * B, pa[1] * B, Array.isArray(a) ? a : null), nb = pnode(kb, pb[0] * B, pb[1] * B, Array.isArray(b) ? b : null);
@@ -401,21 +444,68 @@ const World = (() => {
       for (const [g, c, cls] of arms) if (ok(g[0], g[1])) addPoly(z.name, cls, g, c, id + "C");
       continue;
     }
+    if (z.kind === "tilted") { // streets on a tilted lattice; knocked-out links become dead-end lanes
+      const T = z.tilt, U = [Math.cos(T.th), Math.sin(T.th)], V = [-Math.sin(T.th), Math.cos(T.th)];
+      const at = (a, b) => [mx + U[0] * a * T.su + V[0] * b * T.sv, my + U[1] * a * T.su + V[1] * b * T.sv];
+      const inside = p => p[0] > z.x0 + 1.3 && p[0] < z.x1 - 1.3 && p[1] > z.y0 + 1.3 && p[1] < z.y1 - 1.3 && canalDist(p[0] * B, p[1] * B) > 1.1 * B;
+      const nk = (a, b) => id + "T" + a + "_" + b, live = new Map(), deg = new Map(), bump = (k, n = 1) => deg.set(k, (deg.get(k) || 0) + n);
+      for (let a = -7; a <= 7; a++) for (let b = -7; b <= 7; b++) { const p = at(a, b); if (inside(p)) { J[nk(a, b)] = p; live.set(nk(a, b), [a, b]); } }
+      const RT = ["Genting Lane", "Tannery Lane", "Genting Road", "Sallim Road", "Mattar Road", "Bakar Batu Road", "Kilang Road"];
+      const rowName = b => b === 0 ? "Kallang Way" : RT[(b + 7) % RT.length];
+      const links = [];
+      for (const [k, [a, b]] of live) {
+        if (live.has(nk(a + 1, b))) links.push({ a: k, b: nk(a + 1, b), name: rowName(b), main: b === 0, cross: false, h: hash(a, b, 61) });
+        if (live.has(nk(a, b + 1))) links.push({ a: k, b: nk(a, b + 1), name: "Tannery Lorong " + (a + 8), main: false, cross: true, h: hash(a, b, 62) });
+      }
+      for (const l of links) { bump(l.a); bump(l.b); }
+      // ways out to the surrounding avenues, along each street that runs off the lattice
+      const used = [], outs = [];
+      for (const [k, [a, b]] of live) for (const [da, db] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (live.has(nk(a + da, b + db))) continue;
+        const p = J[k], D = [U[0] * da + V[0] * db, U[1] * da + V[1] * db];
+        let t = 1e9;
+        if (D[0] > 1e-6) t = Math.min(t, (z.x1 - p[0]) / D[0]); if (D[0] < -1e-6) t = Math.min(t, (z.x0 - p[0]) / D[0]);
+        if (D[1] > 1e-6) t = Math.min(t, (z.y1 - p[1]) / D[1]); if (D[1] < -1e-6) t = Math.min(t, (z.y0 - p[1]) / D[1]);
+        const hx = p[0] + D[0] * t, hy = p[1] + D[1] * t, vert = Math.abs(hx - z.x0) < .01 || Math.abs(hx - z.x1) < .01;
+        const g = vert ? [Math.round(hx), clamp(Math.round(hy), z.y0 + 1, z.y1 - 1)] : [clamp(Math.round(hx), z.x0 + 1, z.x1 - 1), Math.round(hy)];
+        const main = b === 0 && db === 0;
+        if (!ok(g[0], g[1]) || used.some(q => Math.abs(q[0] - g[0]) + Math.abs(q[1] - g[1]) < 3)) continue;
+        if (!main && (t > 5 || hash(a * 5 + da, b * 5 + db, 63) < .3)) continue;
+        used.push(g); bump(k); outs.push({ g, k, name: rowName(db ? 99 : b).replace("Kilang", main ? "Kallang" : "Kilang"), main, cross: db !== 0, a });
+      }
+      // knock out some cross streets (and a few long ones) so blocks vary; half of them leave a dead-end lane
+      const keep = [];
+      for (const l of links) {
+        const knock = !l.main && l.h < (l.cross ? .3 : .12) && deg.get(l.a) > 2 && deg.get(l.b) > 2;
+        if (!knock) { keep.push(l); continue; }
+        bump(l.a, -1); bump(l.b, -1);
+        if (l.h < (l.cross ? .15 : .06)) {
+          const pa = J[l.a], pb = J[l.b], dk = l.a + "D";
+          if (J[dk]) continue;
+          J[dk] = [pa[0] + (pb[0] - pa[0]) * .5, pa[1] + (pb[1] - pa[1]) * .5];
+          addPoly(l.cross ? l.name : "Kilang Lane", 1, l.a, [], dk);
+          culdesacs.push(dk);
+        }
+      }
+      for (const l of keep) addPoly(l.name, l.main ? 2 : 1, l.a, [], l.b);
+      for (const o of outs) addPoly(o.cross ? "Tannery Lorong " + (o.a + 8) : o.name, o.main ? 2 : 1, o.g, [], o.k);
+      continue;
+    }
     if (z.kind === "oldtown") {
-      const gx = [], gy = [], nk = (a, b) => id + "L" + a + "_" + b;
+      const gx = [], gy = [], nk = (a, b) => id + "L" + a + "_" + b, RW = z.rows || ROWS, CL = z.cols || COLS;
       for (let x = z.x0 + 4; x < z.x1; x += 4) gx.push(x);
       for (let y = z.y0 + 4; y < z.y1; y += 4) gy.push(y);
       gx.forEach((x, a) => gy.forEach((y, b) => { J[nk(a, b)] = [x + h(100 + a * 7 + b) * 1.6, y + h(200 + a * 7 + b) * 1.6]; }));
       const wig = (p, q, k) => { const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy) || 1, o = h(k) * 1.4; return [[(p[0] + q[0]) / 2 - dy / L * o, (p[1] + q[1]) / 2 + dx / L * o]]; };
       const links = [], deg = new Map(), bump = k => deg.set(k, (deg.get(k) || 0) + 1);
       gy.forEach((y, b) => gx.forEach((x, a) => {
-        if (a + 1 < gx.length) links.push([nk(a, b), nk(a + 1, b), ROWS[b % ROWS.length], 300 + a * 7 + b]);
-        if (b + 1 < gy.length) links.push([nk(a, b), nk(a, b + 1), COLS[a % COLS.length], 400 + a * 7 + b]);
+        if (a + 1 < gx.length) links.push([nk(a, b), nk(a + 1, b), RW[b % RW.length], 300 + a * 7 + b]);
+        if (b + 1 < gy.length) links.push([nk(a, b), nk(a, b + 1), CL[a % CL.length], 400 + a * 7 + b]);
       }));
       for (const l of links) { bump(l[0]); bump(l[1]); }
       const edges = [];
-      gy.forEach((y, b) => { edges.push([[z.x0, y], nk(0, b), ROWS[b % ROWS.length]]); edges.push([[z.x1, y], nk(gx.length - 1, b), ROWS[b % ROWS.length]]); });
-      gx.forEach((x, a) => { edges.push([[x, z.y0], nk(a, 0), COLS[a % COLS.length]]); edges.push([[x, z.y1], nk(a, gy.length - 1), COLS[a % COLS.length]]); });
+      gy.forEach((y, b) => { edges.push([[z.x0, y], nk(0, b), RW[b % RW.length]]); edges.push([[z.x1, y], nk(gx.length - 1, b), RW[b % RW.length]]); });
+      gx.forEach((x, a) => { edges.push([[x, z.y0], nk(a, 0), CL[a % CL.length]]); edges.push([[x, z.y1], nk(a, gy.length - 1), CL[a % CL.length]]); });
       for (const e of edges) bump(e[1]);
       // knock out some links (never leaving a corner with fewer than 2 ways out) so blocks vary
       const keep = [];
@@ -424,7 +514,7 @@ const World = (() => {
       edges.forEach((e, k) => { if (k > 1 && hash(k, z.y0, 11) < .3 && deg.get(e[1]) > 2 && ok(e[0][0], e[0][1])) deg.set(e[1], deg.get(e[1]) - 1); else if (ok(e[0][0], e[0][1])) edgeKeep.push(e); });
       for (const [a, b, name, k] of keep) addPoly(name, 1, a, wig(J[a], J[b], k), b);
       for (const [g, n, name] of edgeKeep) addPoly(name, 1, g, [], n);
-      gx.forEach((x, a) => gy.forEach((y, b) => { const k = nk(a, b); if (deg.get(k) >= 4) miniRb.push({ key: k, x: J[k][0] * B, y: J[k][1] * B, r: 40, isl: 13 }); }));
+      if (!z.noMini) gx.forEach((x, a) => gy.forEach((y, b) => { const k = nk(a, b); if (deg.get(k) >= 4) miniRb.push({ key: k, x: J[k][0] * B, y: J[k][1] * B, r: 40, isl: 13 }); }));
       continue;
     }
     // winding suburban streets: four entrances meet at a mini roundabout; each arm has a cul-de-sac
@@ -449,13 +539,67 @@ const World = (() => {
       culdesacs.push(id + a.m + "D");
     }
   }
+  // Boon Lay Way: junctions where avenues cross it, short avenue links, then the road itself
+  const signals = new Map();
+  {
+    const P = ART_PTS.map(q => [q.x / B, q.y / B]);
+    const yAt = x => { for (let k = 1; k < P.length; k++) if ((P[k - 1][0] - x) * (P[k][0] - x) <= 0) return { y: P[k - 1][1] + (P[k][1] - P[k - 1][1]) * (x - P[k - 1][0]) / ((P[k][0] - P[k - 1][0]) || 1), k }; return null; };
+    const cut = (i, j) => inArt(i - 1, j) && inArt(i, j);
+    const ends = [{ node: ART_CTRL[0], k: 0 }];
+    for (let i = CITY.x0 + 8; i < ART_CTRL[ART_CTRL.length - 1][0] - 3; i += 8) {
+      if (i <= ART_CTRL[0][0] + 3) continue;
+      const c = yAt(i);
+      if (!c) continue;
+      let wet = false;
+      for (let a = -1.4; a <= 1.4; a += .35) for (let b = -1.4; b <= 1.4; b += .7) if (water((i + a) * B, (c.y + b) * B)) wet = true;
+      if (wet) continue;
+      let jt = Math.floor(c.y), jb = jt;
+      while (cut(i, jt - 1)) jt--;
+      while (cut(i, jb + 1)) jb++;
+      const top = vroad(i, jt - 1) ? [i, jt] : null, bot = vroad(i, jb + 1) ? [i, jb + 1] : null;
+      if (!top && !bot) continue;
+      const key = "blw" + ends.length;
+      J[key] = [i, c.y];
+      const nm = AVE_V[(i - CITY.x0) / 8] || ART_NAME;
+      if (top) addPoly(nm, 2, top, [], key);
+      if (bot) addPoly(nm, 2, bot, [], key);
+      ends.push({ node: key, k: c.k, i, y: c.y });
+    }
+    ends.push({ node: ART_CTRL[ART_CTRL.length - 1], k: P.length - 1 });
+    for (let n = 1; n < ends.length; n++) {
+      const a = ends[n - 1], b = ends[n], ctrl = [];
+      for (let k = a.k + 20; k < b.k - 14; k += 20) ctrl.push(P[k]);
+      const p = addPoly(ART_NAME, 3, a.node, ctrl, b.node);
+      p.arterial = true; p.urban = true;
+    }
+    for (const e of ends) if (typeof e.node === "string") {
+      const n = pnodes.get(e.node);
+      signals.set(e.node, { key: e.node, x: n.x, y: n.y, off: hash(e.i, 7, 5) * 26, main: new Set(n.adj.filter(o => o.p.arterial).map(o => o.p.id)) });
+    }
+  }
+  const armCache = new Map();
+  function sigArms(key) { // the roads meeting at a signalised junction: direction out of it and half width
+    if (armCache.has(key)) return armCache.get(key);
+    const n = pnodes.get(key), arms = [];
+    for (const o of n.adj) {
+      const pts = o.fwd ? o.p.pts : [...o.p.pts].reverse(), q = pts.find(q => Math.hypot(q.x - n.x, q.y - n.y) > 80) || pts[pts.length - 1];
+      arms.push({ a: Math.atan2(q.y - n.y, q.x - n.x), hw: HW[o.p.cls], main: o.p.arterial });
+    }
+    armCache.set(key, arms);
+    return arms;
+  }
+  function sigState(key, main, t) {
+    const s = signals.get(key), k = (t + s.off) % 26;
+    if (main) return k < 11 ? "g" : k < 13 ? "y" : "r";
+    return k >= 14 && k < 23 ? "g" : k >= 23 && k < 25 ? "y" : "r";
+  }
   // spatial index of segments by block
   const polyIndex = new Map();
   for (const p of polys) {
     let cum = 0;
     for (let k = 1; k < p.pts.length; k++) {
       const q0 = p.pts[k - 1], q1 = p.pts[k], len = Math.hypot(q1.x - q0.x, q1.y - q0.y);
-      const sg = { p, k, x1: q0.x, y1: q0.y, x2: q1.x, y2: q1.y, hw: HW[p.cls], cls: p.cls, cum };
+      const sg = { p, k, x1: q0.x, y1: q0.y, x2: q1.x, y2: q1.y, hw: HW[p.cls], cls: p.cls, cum, butt: (k === 1 && p.da >= 0) || (k === p.pts.length - 1 && p.db >= 0) };
       cum += len;
       const m = HW[p.cls] + 40;
       for (let j = Math.floor((Math.min(q0.y, q1.y) - m) / B); j <= Math.floor((Math.max(q0.y, q1.y) + m) / B); j++)
@@ -545,9 +689,6 @@ const World = (() => {
   function laneOffset(c, lane) { return c === 3 ? (lane ? 38 : 14) : c === 2 ? (lane ? 34 : 12) : 15; }
 
   // ---------------------------------------------------------------- names
-  const AVE_V = ["Pioneer Ave", "Westgate Blvd", "Alder Ave", "Birch Ave", "Cedar Ave", "Dune Ave", "Elm Ave", "Fig Ave", "Grove Ave", "Holly Ave", "Iris Ave", "Juniper Ave", "Kingsway", "Laurel Ave", "Mesa Ave", "Navy Ave", "Eastgate Blvd", "Frontier Blvd"];
-  const AVE_H = ["Summit Road", "Ridge Road", "Terrace Ave", "Crown Ave", "Hillcrest Ave", "Grand Ave", "Union Ave", "Market St", "Commerce Ave", "Central Ave", "Mission Ave", "Harbor Ave", "Palm Boulevard", "Sunset Ave", "Marina Ave", "Seaview Ave", "Coral Ave", "Ocean Drive"];
-  const ST_V = ["Ashby", "Bowery", "Carver", "Delmar", "Ellis", "Fulton", "Garnet", "Hayes", "Irving", "Jasper", "Kearny", "Larkin", "Mason", "Noriega", "Ortega", "Pacheco", "Quintara", "Rivera", "Steiner", "Taraval", "Ulloa", "Vicente", "Wawona", "Yorba"];
   const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
   function streetName(x, y) {
     const pn = polyName(x, y, SIDEWALK);
@@ -673,7 +814,7 @@ const World = (() => {
         const [ex, ey] = side === "n" ? [L.x + t, L.y] : side === "s" ? [L.x + t, L.y + sh * B] : side === "w" ? [L.x, L.y + t] : [L.x + sw * B, L.y + t];
         c = Math.max(c, polyAt(ex, ey, 2));
       }
-      return c ? HW[c] + (urb ? SIDEWALK : 8) : zoneAt(ox, oy) ? 0 : (urb ? 10 : 2);
+      return c ? HW[c] + (urb ? SIDEWALK : 8) : zoneAt(ox, oy) || inArt(ox, oy) ? 0 : (urb ? 10 : 2);
     };
     const iN = edgeHW("n"), iS = edgeHW("s"), iW = edgeHW("w"), iE = edgeHW("e");
     const inn = { x: L.x + iW, y: L.y + iN, w: sw * B - iW - iE, h: sh * B - iN - iS };
@@ -681,7 +822,7 @@ const World = (() => {
     const dry = (x, y, w, h) => !water(x, y) && !water(x + w, y) && !water(x, y + h) && !water(x + w, y + h) && !water(x + w / 2, y + h / 2);
     const bld = (x, y, w, h, style, o = {}) => {
       if (w < 8 || h < 8 || !dry(x - 4, y - 4, w + 8, h + 8)) return null;
-      for (let a = 0; a <= 4; a++) for (let b2 = 0; b2 <= 4; b2++) if (polyAt(x + w * a / 4, y + h * b2 / 4, 10) || miniAt(x + w * a / 4, y + h * b2 / 4, 22)) return null;
+      for (let a = 0; a <= 4; a++) for (let b2 = 0; b2 <= 4; b2++) if (polyAt(x + w * a / 4, y + h * b2 / 4, 16) || miniAt(x + w * a / 4, y + h * b2 / 4, 22)) return null;
       const b = { x, y, w, h, style, floors: 1, solid: true, ...o };
       L.buildings.push(b);
       return b;
@@ -1311,6 +1452,7 @@ const World = (() => {
     { id: "pines", name: "Pinewood Run", kind: "Forest rally", via: [[19, 62], [19, 60], JN("beltNW"), JN("rampW88"), [24, 66], [19, 66], [19, 62]], laps: 1, prize: 2400, model: "mesa" },
     { id: "dunes", name: "Redrock Rally", kind: "Desert rally", via: [[213, 100], [213, 102], "mesaJ", "mesaFar", JN("rampE152"), JN("beltMesa"), "mesaJ", [213, 102], [213, 100]], laps: 1, prize: 2400, model: "rancher" },
     { id: "drag", name: "Airfield Drag", kind: "Drag race", points: [[201 * B, 50 * B], [228.5 * B, 50 * B]], laps: 1, prize: 900, model: "phantom" },
+    { id: "boonlay", name: "Boon Lay Sprint", kind: "Arterial sprint", via: ["blw1", "blw4", "blw7", "blw10", "blw12"], laps: 1, prize: 2000, model: "velo" },
     { id: "tour", name: "Sundown Grand Tour", kind: "Cross-county", via: [[118, 72], rampGrid.rampN118, JN("rampN118"), JN("beltNW"), [19, 60], [19, 66], [24, 66], JN("rampW88"), rampGrid.rampW88, [118, 88], [118, 72]], laps: 1, prize: 5000, model: "velo" }
   ];
   const raceCache = new Map();
@@ -1359,7 +1501,7 @@ const World = (() => {
       if (hash(i, j, 404) > .11 || raceNodes.has(i + "," + j) || branches(i, j) !== 4) continue;
       if ([0, 1, 2, 3].some(d => attach(i, j, d))) continue;
       let busy = false;
-      for (let a = -1; a <= 0; a++) for (let b = -1; b <= 0; b++) if (venueBlock.has((i + a) + "," + (j + b)) || zoneAt(i + a, j + b)) busy = true;
+      for (let a = -1; a <= 0; a++) for (let b = -1; b <= 0; b++) if (venueBlock.has((i + a) + "," + (j + b)) || zoneAt(i + a, j + b) || inArt(i + a, j + b)) busy = true;
       if (!busy && [[-1, -1], [0, -1], [-1, 0], [0, 0]].every(([a, b]) => inCity(i + a, j + b) && !water((i + a + .5) * B, (j + b + .5) * B))) roundabouts.add(i + "," + j);
     }
   }
@@ -1373,7 +1515,8 @@ const World = (() => {
     places, byId, races, raceRoute, packages, pickups,
     lot, blocked, wallAt, eachNear, eachLotNear, nearestNode, findPath, merged, cellType,
     polys, pnodes, attach, link, polyAt, polyName, nearestPoly, polyLane, segsAt, nearestAny, roadSpot, gkey,
-    ZONES, zoneAt, isRoundabout, roundabouts, RB, ISLAND, culdesacs, miniRb, MRB, MISLAND, miniAt, miniOf: key => miniRb.find(m2 => m2.key === key) || null, isMiniRb: key => miniRb.some(m2 => m2.key === key), JN
+    ZONES, zoneAt, isRoundabout, roundabouts, RB, ISLAND, culdesacs, miniRb, MRB, MISLAND, miniAt, miniOf: key => miniRb.find(m2 => m2.key === key) || null, isMiniRb: key => miniRb.some(m2 => m2.key === key), JN,
+    signals, sigState, sigArms, inArt, ART_NAME, nearCanal, CANAL
   };
 })();
 if (typeof module !== "undefined") module.exports = World;

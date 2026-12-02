@@ -140,7 +140,13 @@ const Ent = (() => {
       ai.wp.push(q);
     }
     ai.cls = p.cls; ai.came = { p, fwd }; ai.turnAt = -1;
-    if (ai.kind === "traffic") ai.cruise = cruiseFor(p.cls, false);
+    if (ai.kind === "traffic") ai.cruise = cruiseFor(p.cls, p.urban) * (p.arterial ? 1.3 : 1);
+    const sig = !gridEnd && W.signals.get(endKey);
+    if (sig) { // remember where to stop for the junction's lights
+      let st = null;
+      for (const q of lp) if (hyp(q.x - end.x, q.y - end.y) > 84) st = q;
+      if (st) (ai.sigs || (ai.sigs = [])).push({ x: st.x, y: st.y, key: endKey, main: sig.main.has(p.id) });
+    }
     if (gridEnd) {
       const [ti, tj] = gridEnd;
       ai.d = (da + 2) % 4; ai.to = [ti, tj]; ai.pkey = null;
@@ -312,6 +318,14 @@ const Ent = (() => {
       const ahead = (stop.x - v.x) * Math.cos(v.a) + (stop.y - v.y) * Math.sin(v.a);
       if (ahead > 2 && d < 170 && (st === "r" || st === "y" && d > 50)) want = Math.min(want, Math.max(0, (d - 14) * 1.3));
     }
+    if (ai.sigs && ai.sigs.length) { // traffic lights on Boon Lay Way
+      const s = ai.sigs[0], d = hyp(s.x - v.x, s.y - v.y), ahead = (s.x - v.x) * Math.cos(v.a) + (s.y - v.y) * Math.sin(v.a);
+      if (ahead < -6 || d > 3200) ai.sigs.shift();
+      else if (!ai.panic) {
+        const st = W.sigState(s.key, s.main, t);
+        if (ahead > 2 && d < 360 && (st === "r" || st === "y" && d > 70)) want = Math.min(want, Math.max(0, (d - 12) * 1.05));
+      }
+    }
     ai.nudge = Math.max(0, (ai.nudge || 0) - dt);
     const ob = obstacleAhead(v, 120, ai.nudge > 0 ? ai.ignore : null);
     if (ob.who) {
@@ -350,7 +364,7 @@ const Ent = (() => {
     let k = fwd ? pp.k : lp.length - 1 - pp.k;
     k = clamp(k, 0, lp.length - 2);
     v.x = lp[k].x; v.y = lp[k].y; v.a = Math.atan2(lp[k + 1].y - lp[k].y, lp[k + 1].x - lp[k].x);
-    v.ai = { kind, wp: [], prev: { x: v.x, y: v.y }, lane, cruise: cruiseFor(pp.p.cls, false), panic: 0, stopIdx: -1, turnAt: -1, to: null, d: 0 };
+    v.ai = { kind, wp: [], prev: { x: v.x, y: v.y }, lane, cruise: cruiseFor(pp.p.cls, pp.p.urban), panic: 0, stopIdx: -1, turnAt: -1, to: null, d: 0 };
     polyPlan(v, pp.p, fwd, lane, { x: v.x, y: v.y, r: 4 });
     const first = v.ai.wp.findIndex(q => (q.x - v.x) * Math.cos(v.a) + (q.y - v.y) * Math.sin(v.a) > 10);
     if (first > 0) { v.ai.wp.splice(0, first); if (v.ai.stopIdx >= 0) v.ai.stopIdx -= first; }
