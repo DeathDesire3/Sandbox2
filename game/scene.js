@@ -11,7 +11,17 @@ const Scene = (() => {
   const q = { dpr: coarse ? 1.35 : 1.6, max: coarse ? 1.5 : 1.6, budget: coarse ? 3 : 5 };
   const hyp = Math.hypot;
   const REGION_COL = { city: "#b6ab91", town: "#b5ab8b", forest: "#859263", desert: "#d5b884", beach: "#e4d2a2", airport: "#a39e8c", ocean: "#4d8f98" };
-  const MAP_COL = { city: "#8d8f80", town: "#8f8e7c", forest: "#5f7655", desert: "#c2a273", beach: "#dcc893", airport: "#9a9586", ocean: "#3f7f8a" };
+  const MAP_COL = { city: "#8d8f80", town: "#8f8e7c", forest: "#5f7655", desert: "#c2a273", beach: "#dcc893", airport: "#9a9586", ocean: "#3f7f8a", mountain: "#a8774f", plain: "#7f9258" };
+  // mountains on the maps: tinted by height and lit from the north-west, like a relief map
+  const MTN = [[0, [194, 162, 115]], [.3, [178, 133, 90]], [.6, [150, 100, 66]], [1, [110, 70, 46]]];
+  function mtnRGB(x, y) {
+    const e = W.elev(x, y), d = 140, lit = (W.elev(x - d, y - d) - W.elev(x + d, y + d)) * 2.4, f = 1 + Math.max(-.3, Math.min(.3, lit));
+    let k = 1; while (k < MTN.length - 1 && e > MTN[k][0]) k++;
+    const [e0, c0] = MTN[k - 1], [e1, c1] = MTN[k], t = Math.max(0, Math.min(1, (e - e0) / (e1 - e0)));
+    return c0.map((v, n) => Math.round((v + (c1[n] - v) * t) * f));
+  }
+  const mtnCol = (x, y) => "rgb(" + mtnRGB(x, y).join(",") + ")";
+  const rgbOf = hex => [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16));
 
   function toWorld(cx, cy) { return { x: view.left + cx / view.zoom, y: view.top + cy / view.zoom }; }
 
@@ -56,10 +66,16 @@ const Scene = (() => {
     const m = cv.getContext("2d");
     const reg = W.region(i, j);
     m.fillStyle = MAP_COL[reg]; m.fillRect(0, 0, S, S);
-    const nearW = W.nearCanal(i, j) || reg === "beach" || reg === "ocean" || Math.abs((i + .5) * B - W.riverX((j + .5) * B)) < 1.6 * B || hyp((i + .5) * B - W.LAKE.x, (j + .5) * B - W.LAKE.y) < W.LAKE.r * 1.3 + B;
+    if (reg === "mountain") { // shaded relief, sampled small and scaled up smoothly
+      const t = document.createElement("canvas"); t.width = t.height = 8;
+      const tc = t.getContext("2d");
+      for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) { tc.fillStyle = mtnCol(i * B + (a + .5) * 40, j * B + (b + .5) * 40); tc.fillRect(a, b, 1, 1); }
+      m.imageSmoothingEnabled = true; m.drawImage(t, 0, 0, S, S);
+    }
+    const nearW = W.nearWaterCell(i, j, reg);
     if (nearW) { m.fillStyle = "#4f93a0"; for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) if (W.water(i * B + a * 20 + 10, j * B + b * 20 + 10)) m.fillRect(a * 2, b * 2, 2, 2); }
     const L = W.lot(i, j);
-    m.fillStyle = reg === "forest" ? "#4f6648" : "#6c7166";
+    m.fillStyle = reg === "forest" ? "#4f6648" : reg === "mountain" ? "#6e432c" : "#6c7166";
     for (const b of L.buildings) if (b.floors) m.fillRect((b.x - i * B) * k, (b.y - j * B) * k, Math.max(1, b.w * k), Math.max(1, b.h * k));
     m.fillStyle = "#e3dbc0";
     const seg = (cl, v, x, y) => { const w = Math.max(1.4, W.HW[cl] * 2 * k * .9); if (v) m.fillRect(x - w / 2, y, w, S); else m.fillRect(x, y - w / 2, S, w); };
@@ -79,16 +95,46 @@ const Scene = (() => {
     if (minis.size > 1600) minis.delete(minis.keys().next().value);
     return cv;
   }
-  let base = null;
+  // The full county map is drawn once. It's built a slice at a time in idle moments after the game starts,
+  // so opening the map doesn't stall; baseMap() finishes the job at once if it's needed sooner.
+  let base = null, baseJob = null;
   function baseMap() {
     if (base) return base;
+    if (!baseJob) baseJob = baseBuild();
+    while (!baseJob.next().done);
+    return base;
+  }
+  {
+    const idle = window.requestIdleCallback ? (f => requestIdleCallback(f, { timeout: 1500 })) : (f => setTimeout(() => f({ timeRemaining: () => 6, didTimeout: false }), 120));
+    const warm = dl => {
+      if (base) return;
+      if (!baseJob) baseJob = baseBuild();
+      do { if (baseJob.next().done) return; } while (dl.timeRemaining() > 3);
+      idle(warm);
+    };
+    setTimeout(() => idle(warm), 2500);
+  }
+  function* baseBuild() {
     const s = 4, cv = document.createElement("canvas");
     cv.width = W.cols * s; cv.height = W.rows * s;
     const m = cv.getContext("2d");
     const DCOL = { downtown: "#7d7f78", terrace: "#86917a", westend: "#8f8b7c", midtown: "#888a7f", palm: "#94907c", southbank: "#9c9680", foundry: "#867e70" };
-    for (let j = 0; j < W.rows; j++) for (let i = 0; i < W.cols; i++) { const r = W.region(i, j); m.fillStyle = r === "city" ? DCOL[W.cityDistrict(i, j).id] : MAP_COL[r]; m.fillRect(i * s, j * s, s, s); }
-    m.fillStyle = "#4f93a0";
-    for (let y = 0; y < W.rows * 2; y++) for (let x = 0; x < W.cols * 2; x++) if (W.water((x + .5) * B / 2, (y + .5) * B / 2)) m.fillRect(x * 2, y * 2, 2, 2);
+    // ground and water, two pixels a block, then scaled up
+    const NX = W.cols * 2, NY = W.rows * 2, px = new ImageData(NX, NY), d = px.data;
+    const COL = {}, DRGB = {}, WAT = rgbOf("#4f93a0");
+    for (const k in MAP_COL) COL[k] = rgbOf(MAP_COL[k]);
+    for (const k in DCOL) DRGB[k] = rgbOf(DCOL[k]);
+    const put = (x, y, c) => { const o = (y * NX + x) * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255; };
+    for (let j = 0; j < W.rows; j++) for (let i = 0; i < W.cols; i++) {
+      const r = W.region(i, j), wet = W.nearWaterCell(i, j, r), c = r === "city" ? DRGB[W.cityDistrict(i, j).id] : COL[r];
+      for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
+        const x = (i + a / 2 + .25) * B, y = (j + b / 2 + .25) * B;
+        put(i * 2 + a, j * 2 + b, wet && W.water(x, y) ? WAT : r === "mountain" ? mtnRGB(x, y) : c);
+      }
+      if (i === W.cols - 1 && j % 3 === 2) yield;
+    }
+    const pc = document.createElement("canvas"); pc.width = NX; pc.height = NY; pc.getContext("2d").putImageData(px, 0, 0);
+    m.imageSmoothingEnabled = false; m.drawImage(pc, 0, 0, NX * 2, NY * 2);
     for (const pass of [1, 2]) {
       m.fillStyle = pass === 1 ? "#b9b39c" : "#efe6c8";
       for (let j = 0; j <= W.rows; j++) for (let i = 0; i <= W.cols; i++) {
@@ -96,6 +142,7 @@ const Scene = (() => {
         const wid = c => c === 2 ? 2 : urb ? .6 : 1.2;
         if (v && (pass === 2) === (v === 2 || !urb)) m.fillRect(i * s - wid(v) / 2, j * s, wid(v), s);
         if (h && (pass === 2) === (h === 2 || !urb)) m.fillRect(i * s, j * s - wid(h) / 2, s, wid(h));
+        if (i === W.cols && j % 30 === 29) yield;
       }
     }
     m.lineCap = "round"; m.lineJoin = "round";
@@ -105,7 +152,6 @@ const Scene = (() => {
       m.beginPath(); p.pts.forEach((q, k) => k ? m.lineTo(q.x / B * s, q.y / B * s) : m.moveTo(q.x / B * s, q.y / B * s)); m.stroke();
     }
     base = cv;
-    return cv;
   }
 
   // ---------------------------------------------------------------- lighting
@@ -444,7 +490,7 @@ const Scene = (() => {
     }
     if (units > 50) {
       ctx.font = "bold 11px monospace"; ctx.textAlign = "center";
-      for (const [name, i, j] of [["PINEWOOD FOREST", 34, 46], ["PALM CITY", 118, 66], ["REDROCK DESERT", 222, 80], ["SUNDOWN BAY", 150, 186], ["PINECREST", 19, 58], ["DUSTWATER", 213, 90], ["AIRFIELD", 214, 38]]) {
+      for (const [name, i, j] of W.LABELS) {
         const x = sx(i * B), y = sy(j * B), tw = ctx.measureText(name).width;
         ctx.fillStyle = "#24312acc"; ctx.fillRect(x - tw / 2 - 4, y - 11, tw + 8, 15);
         ctx.fillStyle = "#efe5be"; ctx.fillText(name, x, y);

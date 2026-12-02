@@ -48,7 +48,7 @@ Then open **http://localhost:8000**. From a phone on the same Wi-Fi, use your co
 
 ## What's in the county
 
-- **Huge map.** 256 × 192 blocks (82 × 61 km of game units). The city alone is 120 × 128 blocks, with uneven block sizes, downtown towers, a river with bridges, and a beach with a pier. The 6-lane **Sundown Beltway** rings the city, with Y-shaped exits and entrance ramps at each interchange. Streets mix grid blocks with traffic lights, T-junctions and roundabouts, six curvy suburbs with cul-de-sacs, a star-shaped "circus" plaza with a fountain, the crooked lanes of Old Harbor and Marina Quarter, and Tannery Works, a tilted-grid industrial estate with a canal. **Boon Lay Way**, a long 6-lane road with a tree-lined median and traffic lights, curves right across the city. Routes 1 and 9 and winding country roads link it to the towns. Out in the county are the Pinecrest and Dustwater towns, Mirror Lake, mesas and Redrock Airfield.
+- **Huge map.** 448 × 210 blocks (143 × 67 km of game units), laid out in a map file (`game/mapdata.js`). East of the desert rise the **Redrock Range** mountains, then **the Strait**, then the open **Marina Plain**, where a second city, Marina City, is coming. Palm City alone is 120 × 128 blocks, with uneven block sizes, downtown towers, a river with bridges, and a beach with a pier. The 6-lane **Sundown Beltway** rings the city, with Y-shaped exits and entrance ramps at each interchange. Streets mix grid blocks with traffic lights, T-junctions and roundabouts, six curvy suburbs with cul-de-sacs, a star-shaped "circus" plaza with a fountain, the crooked lanes of Old Harbor and Marina Quarter, and Tannery Works, a tilted-grid industrial estate with a canal. **Boon Lay Way**, a long 6-lane road with a tree-lined median and traffic lights, curves right across the city. Routes 1 and 9 and winding country roads link it to the towns. Out in the county are the Pinecrest and Dustwater towns, Mirror Lake, mesas and Redrock Airfield.
 - **Living streets.** Traffic follows lanes, stops at red lights and honks at you. Pedestrians walk the sidewalks, cross at crosswalks, panic at gunfire, and some swing back.
 - **Cars.** 16 models: compacts, muscle, sports, super and hyper cars, SUVs, pickups, a dune buggy, vans, trucks, a bus, police, an ambulance and a motorbike. They drift, take damage, smoke, catch fire and explode. Ramps launch you for stunt bonuses.
 - **Combat.** Fists, pistol, SMG, shotgun, rifle, RPG and grenades, plus body armor.
@@ -84,7 +84,8 @@ node --test tests/sandbox.test.cjs
 
 | File | Responsibility |
 | --- | --- |
-| game/world.js | Regions, water, road graph, lots and buildings, venues, races, A* routing |
+| game/mapdata.js | The county map as data: size, coast, water, mountains, regions, towns, country roads, labels |
+| game/world.js | Reads the map file; Palm City's street generator, regions, water, road graph, lots and buildings, venues, races, A* routing |
 | game/data.js | Vehicles, weapons, clothes, paints, liveries, neon, dealers, food menus, cheats |
 | index.html | Page, HUD and touch controls. The version number (`#ver` and the start screen) lives here: bump it with each release |
 | game/log.js | Debug log: recent events and every error, kept on the device. Pause → **Bug report** to copy or share it |

@@ -4,7 +4,9 @@
    Pure data + geometry: no DOM, so the simulation can run in Node tests.
    Coordinates: world units. A block is B units square; road lines sit on block boundaries. */
 const World = (() => {
-  const B = 320, cols = 256, rows = 192;
+  // the county's layout comes from mapdata.js (loaded before this file)
+  const MD = typeof MapData !== "undefined" ? MapData : require("./mapdata.js");
+  const B = 320, cols = MD.size.cols, rows = MD.size.rows;
   const width = B * cols, height = B * rows;
   const SIDEWALK = 16, HW = [0, 30, 46, 54];
   const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
@@ -17,9 +19,25 @@ const World = (() => {
     return ((n ^ n >>> 16) >>> 0) / 4294967296;
   }
   const pick = (arr, r) => arr[Math.min(arr.length - 1, Math.floor(r * arr.length))];
+  // point in polygon (even-odd), points in blocks
+  function inPoly(poly, x, y) {
+    let inside = false;
+    for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) {
+      const [xa, ya] = poly[a], [xb, yb] = poly[b];
+      if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) inside = !inside;
+    }
+    return inside;
+  }
+  const bbox = poly => ({ x0: Math.min(...poly.map(p => p[0])), y0: Math.min(...poly.map(p => p[1])), x1: Math.max(...poly.map(p => p[0])), y1: Math.max(...poly.map(p => p[1])) });
+  // piecewise-linear lookup in a list of [t, v] pairs sorted by t
+  function lerpTable(tab, t) {
+    if (t <= tab[0][0]) return tab[0][1];
+    for (let k = 1; k < tab.length; k++) if (t <= tab[k][0]) { const [t0, v0] = tab[k - 1], [t1, v1] = tab[k]; return v0 + (v1 - v0) * (t - t0) / (t1 - t0); }
+    return tab[tab.length - 1][1];
+  }
 
   // ---------------------------------------------------------------- regions
-  const CITY = { x0: 62, y0: 32, x1: 198, y1: 168 }; // bounding box; the real outline is cityShape()
+  const CITY = { ...MD.palmCity }; // bounding box; the real outline is cityShape()
   // Palm City's outline: a lumpy blob that spreads along the coast in the south
   function cityShape(i, j) {
     if (i < CITY.x0 || i >= CITY.x1 || j < CITY.y0 || j >= CITY.y1) return false;
@@ -29,22 +47,24 @@ const World = (() => {
     if (j >= 136) { const w = 52 + 7 * Math.sin(j * .21) + 5 * Math.sin(j * .07 + 1); return Math.abs(i + .5 - 127 - 4 * Math.sin(j * .13)) < w; }
     return false;
   }
-  const cityMemo = new Int8Array(256 * 192).fill(-1);
-  const inCity = (i, j) => { if (i < 0 || j < 0 || i >= 256 || j >= 192) return false; const k = j * 256 + i; if (cityMemo[k] < 0) cityMemo[k] = cityShape(i, j) ? 1 : 0; return cityMemo[k] === 1; };
-  const TOWNS = [
-    { id: "pinecrest", name: "Pinecrest", x0: 14, y0: 60, x1: 24, y1: 70, biome: "forest" },
-    { id: "dustwater", name: "Dustwater", x0: 208, y0: 92, x1: 218, y1: 102, biome: "desert" }
-  ];
-  const AIRPORT = { x0: 198, y0: 40, x1: 230, y1: 56 };
+  const cityMemo = new Int8Array(cols * rows).fill(-1);
+  const inCity = (i, j) => { if (i < 0 || j < 0 || i >= cols || j >= rows) return false; const k = j * cols + i; if (cityMemo[k] < 0) cityMemo[k] = cityShape(i, j) ? 1 : 0; return cityMemo[k] === 1; };
+  const TOWNS = MD.towns.map(t => ({ ...t }));
+  const AIRPORT = { ...MD.airport };
   const inRect = (r, i, j) => i >= r.x0 && i < r.x1 && j >= r.y0 && j < r.y1;
   const townAt = (i, j) => TOWNS.find(t => inRect(t, i, j));
 
   // ---------------------------------------------------------------- water
-  const riverX = y => B * (152 + 5 * Math.sin(y / B * .045) + 2 * Math.sin(y / B * .12 + 1.3));
-  const RIVER = 250;
-  const coastY = x => B * (173.6 + 1.2 * Math.sin(x / B * .05) + .7 * Math.sin(x / B * .17 + 2));
-  const LAKE = { x: 30 * B, y: 30 * B, r: 4.2 * B };
-  const PIERS = [{ x0: 132.25 * B, x1: 132.75 * B, y0: 169.2 * B, y1: 179 * B }];
+  const RV = MD.river, WAVE = MD.coast.wave, SHIFT = MD.coast.shift;
+  const riverX = y => B * (RV.x + RV.a1 * Math.sin(y / B * RV.f1) + RV.a2 * Math.sin(y / B * RV.f2 + RV.p2));
+  const RIVER = RV.halfWidth;
+  const shiftFrom = SHIFT.find(s => s[1]) ? SHIFT[SHIFT.findIndex(s => s[1]) - 1][0] * B : Infinity; // the shore is unshifted west of here
+  const coastY = x => {
+    const y = B * (WAVE.base + WAVE.a1 * Math.sin(x / B * WAVE.f1) + WAVE.a2 * Math.sin(x / B * WAVE.f2 + WAVE.p2));
+    return x <= shiftFrom ? y : y + B * lerpTable(SHIFT, x / B);
+  };
+  const LAKE = { x: MD.lake.x * B, y: MD.lake.y * B, r: MD.lake.r * B };
+  const PIERS = MD.piers.map(p => ({ x0: p.x0 * B, x1: p.x1 * B, y0: p.y0 * B, y1: p.y1 * B }));
   const onPier = (x, y) => PIERS.some(p => x > p.x0 && x < p.x1 && y > p.y0 && y < p.y1);
   const lakeR = a => LAKE.r * (1 + .12 * Math.sin(a * 3) + .07 * Math.sin(a * 5 + 1));
   function inLake(x, y) {
@@ -53,6 +73,10 @@ const World = (() => {
   }
   const inRiver = (x, y) => Math.abs(x - riverX(y)) < RIVER + 14 * Math.sin(y * .004);
   const ocean = (x, y) => y > coastY(x) && !onPier(x, y);
+  // straits, channels and other water drawn as polygons in the map file
+  const WATERS = MD.water.map(w => ({ ...w, box: bbox(w.poly) }));
+  const waterBodyAt = (x, y) => { const xb = x / B, yb = y / B; for (const w of WATERS) if (xb > w.box.x0 && xb < w.box.x1 && yb > w.box.y0 && yb < w.box.y1 && inPoly(w.poly, xb, yb)) return w; return null; };
+  const nearWaterBody = (i, j) => WATERS.some(w => i >= w.box.x0 - 1.5 && i <= w.box.x1 + .5 && j >= w.box.y0 - 1.5 && j <= w.box.y1 + .5);
   // Tannery Works: an industrial estate whose streets run on a tilted grid, with a straight canal
   const TILT = { x0: 150, y0: 96, x1: 174, y1: 120, th: .6, su: 3.4, sv: 2.5 };
   const CANAL = (() => {
@@ -72,19 +96,96 @@ const World = (() => {
   const nearCanal = (i, j) => i >= TILT.x0 - 1 && i <= TILT.x1 && j >= TILT.y0 - 1 && j <= TILT.y1 && canalDist((i + .5) * B, (j + .5) * B) < CANAL.hw + B;
   function water(x, y) {
     if (onPier(x, y)) return false;
-    return y > coastY(x) || inRiver(x, y) || inLake(x, y) || inCanal(x, y);
+    return y > coastY(x) || inRiver(x, y) || inLake(x, y) || inCanal(x, y) || !!waterBodyAt(x, y);
+  }
+
+  // ---------------------------------------------------------------- terrain regions from the map file
+  const TERRAIN = MD.regions.map(r => {
+    const t = { ...r };
+    if (r.kind === "ridge") {
+      const byY = r.spine.map(([x, yy]) => [yy, x]);
+      t.spineX = y => lerpTable(byY, y);
+      t.westW = y => r.west + 2.6 * Math.sin(y * .13) + 1.5 * Math.sin(y * .31 + 1); // the foothills wander
+      t.southAt = x => r.south + 3 * Math.sin(x * .45) + 1.2 * Math.sin(x * .8 + 1); // a ragged end where the range meets the coast
+      t.box = { x0: Math.min(...r.spine.map(p => p[0])) - r.west - 5, x1: Math.max(...r.spine.map(p => p[0])) + r.east, y0: r.spine[0][1], y1: r.south + 5 };
+    } else t.box = bbox(r.poly);
+    return t;
+  });
+  function terrainIn(t, xb, yb) {
+    if (xb < t.box.x0 || xb > t.box.x1 || yb < t.box.y0 || yb > t.box.y1) return false;
+    if (t.kind === "poly") return inPoly(t.poly, xb, yb);
+    const sx = t.spineX(yb);
+    return yb < t.southAt(xb) && xb > sx - t.westW(yb) && xb < sx + t.east;
+  }
+  const terrainAt = (xb, yb) => { for (let k = TERRAIN.length - 1; k >= 0; k--) if (terrainIn(TERRAIN[k], xb, yb)) return TERRAIN[k]; return null; };
+  // ground height, 0..1: high along a ridge's spine, broken up into peaks and saddles, nothing elsewhere
+  function elev(x, y) {
+    const xb = x / B, yb = y / B, t = terrainAt(xb, yb);
+    return t && t.kind === "ridge" ? elevIn(t, xb, yb) : 0;
+  }
+  function elevIn(t, xb, yb) {
+    const sx = t.spineX(yb), d = xb < sx ? (sx - xb) / t.westW(yb) : (xb - sx) / t.east;
+    return ridgeHeight(t, xb, yb, d, t.southAt(xb));
+  }
+  function ridgeHeight(t, xb, yb, d, south) {
+    // broad massifs, sharp ridgelines between them, and small knolls
+    // (each layer is turned to a different angle so the lattice doesn't show)
+    const n = .5 * vnoise(xb * .94 - yb * .34, xb * .34 + yb * .94, 7, 41) + .38 * (1 - Math.abs(2 * vnoise(xb * .6 + yb * .8, -xb * .8 + yb * .6, 3.2, 42) - 1)) + .12 * vnoise(xb * .71 - yb * .71, xb * .71 + yb * .71, 1.2, 43);
+    const taper = clamp((south - yb) / t.taper, 0, 1);
+    return clamp((1 - d * d) * (n * 1.35 - .08) * taper, 0, 1);
+  }
+  // heights on a grid (n × n samples, `g` apart, starting at x0, y0): the same as elev() at each point,
+  // but works out the per-row and per-column parts once, for drawing the relief quickly
+  function elevGrid(x0, y0, g, nx, ny) {
+    const out = new Float32Array(nx * ny);
+    TERRAIN.forEach((t, k) => {
+      if (t.kind !== "ridge") return;
+      const later = TERRAIN.slice(k + 1), xs = new Float64Array(nx), south = new Float64Array(nx);
+      for (let a = 0; a < nx; a++) { xs[a] = (x0 + a * g) / B; south[a] = t.southAt(xs[a]); }
+      for (let b = 0; b < ny; b++) {
+        const yb = (y0 + b * g) / B;
+        if (yb < t.box.y0 || yb > t.box.y1) continue;
+        const sx = t.spineX(yb), ww = t.westW(yb), lo = sx - ww, hi = sx + t.east;
+        for (let a = 0; a < nx; a++) {
+          const xb = xs[a];
+          if (xb <= lo || xb >= hi || yb >= south[a] || later.some(o => terrainIn(o, xb, yb))) continue;
+          const d = xb < sx ? (sx - xb) / ww : (xb - sx) / t.east;
+          out[b * nx + a] = ridgeHeight(t, xb, yb, d, south[a]);
+        }
+      }
+    });
+    return out;
+  }
+  function vnoise(x, y, size, k) { // smooth value noise on a lattice `size` blocks wide, 0..1
+    const fx = x / size, fy = y / size, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
+    const u = tx * tx * (3 - 2 * tx), v = ty * ty * (3 - 2 * ty);
+    return (hash(ix, iy, k) * (1 - u) + hash(ix + 1, iy, k) * u) * (1 - v) + (hash(ix, iy + 1, k) * (1 - u) + hash(ix + 1, iy + 1, k) * u) * v;
   }
 
   const wild = (i, j) => i + j * .55 + 7 * Math.sin(j * .09) + 5 * Math.sin(i * .07 + 1) < 150 ? "forest" : "desert";
-  function region(i, j) {
-    if (i < 0 || j < 0 || i >= cols || j >= rows) return "ocean";
+  const deepWater = (i, j) => { // a whole cell under a water body
+    for (const [a, b] of [[.5, .5], [.05, .05], [.95, .05], [.05, .95], [.95, .95]]) if (!waterBodyAt((i + a) * B, (j + b) * B)) return false;
+    return true;
+  };
+  function regionOf(i, j) {
     const cx = (i + .5) * B, cy = (j + .5) * B;
     if (cy > coastY(cx) + 140) return "ocean";
     if (inCity(i, j)) return "city";
     if (townAt(i, j)) return "town";
     if (inRect(AIRPORT, i, j)) return "airport";
     if ((i >= CITY.x0 && i < CITY.x1 && j >= CITY.y1) || cy > coastY(cx) - 2.2 * B) return "beach";
+    if (deepWater(i, j)) return "ocean";
+    const t = terrainAt(i + .5, j + .5);
+    if (t) return t.region;
     return wild(i, j);
+  }
+  const REGIONS = ["ocean", "city", "town", "airport", "beach", "forest", "desert", "mountain", "plain"];
+  const regionMemo = new Uint8Array(cols * rows); // 0 = not worked out yet
+  function region(i, j) {
+    if (i < 0 || j < 0 || i >= cols || j >= rows) return "ocean";
+    const k = j * cols + i;
+    if (!regionMemo[k]) { const r = regionOf(i, j); regionMemo[k] = REGIONS.indexOf(r) + 1 || 1; }
+    return REGIONS[regionMemo[k] - 1];
   }
   const urban = r => r === "city" || r === "town";
 
@@ -354,7 +455,7 @@ const World = (() => {
     return out;
   }
   // end: [i, j] grid node, or "name" of a junction (its position, in blocks, is in J)
-  const J = { airE: [229, 47], mesaJ: [213, 104], mesaFar: [244, 124] };
+  const J = Object.fromEntries(Object.entries(MD.junctions).map(([k, v]) => [k, [...v]]));
   function addPoly(name, cls, a, ctrl, b) {
     const endPos = e => typeof e === "string" ? J[e] : e;
     const pa = endPos(a), pb = endPos(b);
@@ -440,18 +541,9 @@ const World = (() => {
     addPoly("Beltway ramp", 2, r.name + "F", [], r.node);
   }
   const JN = n => alias[n] || n;
-  // expressways out to the towns
-  addPoly("Route 1", 3, JN("rampW88"), [[56, 88], [47, 84], [38, 76], [30, 69]], [24, 66]);
-  addPoly("Route 9", 3, JN("rampE88"), [[201, 89], [205, 92.5]], [208, 94]);
-  // winding country roads
-  addPoly("Lakeshore Road", 1, [19, 60], [[19, 52], [20.5, 43], [22.6, 34], [25.4, 27], [29, 24.1], [37, 24], [44, 24.6], [51, 27], [57, 33.5]], JN("beltNW"));
-  addPoly("Timber Trail", 1, [19, 70], [[19.5, 78], [23, 90], [29, 103], [37, 116], [46, 131], [55, 145]], JN("rampW152"));
-  addPoly("Airfield Way", 2, JN("beltNE"), [[205, 47], [220, 47]], "airE");
-  addPoly("Airfield Road", 1, [218, 96], [[225, 95], [233, 89], [238.5, 80], [240, 69], [237.5, 59], [233, 51.5]], "airE");
-  addPoly("Mesa Road", 1, JN("beltMesa"), [[201, 104], [208, 104]], "mesaJ");
-  addPoly("Mesa Road", 1, [213, 102], [], "mesaJ");
-  addPoly("Mesa Road", 1, "mesaJ", [[220, 104], [226, 104.2], [233, 108], [239.5, 115]], "mesaFar");
-  addPoly("Mesa Road", 1, "mesaFar", [[247, 133], [246, 145], [238, 155], [224, 161.5], [210, 160]], JN("rampE152"));
+  // country roads and expressways out to the towns, from the map file
+  const roadEnd = e => typeof e === "string" && e.startsWith("belt:") ? JN(e.slice(5)) : e;
+  for (const r of MD.roads) addPoly(r.name, r.cls, roadEnd(r.from), r.via, roadEnd(r.to));
   // non-grid neighbourhoods (see ZONES)
   const culdesacs = [];
   const ROWS = ["Market Street", "Chapel Row", "Mill Street", "Quay Street", "Ropewalk"];
@@ -710,6 +802,7 @@ const World = (() => {
     if (urban(r)) return "pave";
     if (r === "beach") return "sand";
     if (r === "desert") return "sand";
+    if (r === "mountain") return elev(x, y) > .12 ? "rock" : "sand";
     return "grass";
   }
   function laneOffset(c, lane) { return c === 3 ? (lane ? 38 : 14) : c === 2 ? (lane ? 34 : 12) : 15; }
@@ -740,17 +833,20 @@ const World = (() => {
   function district(x, y) {
     const i = Math.floor(x / B), j = Math.floor(y / B), r = region(i, j);
     if (onPier(x, y)) return "Sundown Pier";
-    if (water(x, y)) return ocean(x, y) ? "Sundown Bay" : inLake(x, y) ? "Mirror Lake" : "Sundown River";
-    if (r === "beach") return i >= CITY.x0 && i < CITY.x1 ? "Southbank Beach" : "Sundown Coast";
+    if (water(x, y)) { const wb = waterBodyAt(x, y); return wb ? wb.name : ocean(x, y) ? MD.coast.name : inLake(x, y) ? MD.lake.name : MD.river.name; }
+    if (r === "beach") { const b = MD.beaches.find(b => i >= b.x0 && i < b.x1); return b ? b.name : "Sundown Coast"; }
     if (r === "town") return townAt(i, j).name;
-    if (r === "airport") return "Redrock Airfield";
+    if (r === "airport") return AIRPORT.name;
     if (r === "forest") return "Pinewood Forest";
     if (r === "desert") return "Redrock Desert";
-    if (r === "ocean") return "Sundown Bay";
+    if (r === "ocean") return waterBodyAt(x, y) ? waterBodyAt(x, y).name : MD.coast.name;
+    if (r === "mountain" || r === "plain") return terrainAt(i + .5, j + .5).name;
     return cityDistrict(i, j).name;
   }
   function area(x, y) { // broad area for HUD eyebrow
     const r = region(Math.floor(x / B), Math.floor(y / B));
+    if (r === "mountain" || r === "plain") return terrainAt(Math.floor(x / B) + .5, Math.floor(y / B) + .5).area;
+    if (x / B > 311 && r !== "city" && r !== "town") return "EAST OF THE STRAIT";
     return r === "forest" ? "WESTERN HIGHLANDS" : r === "desert" || r === "airport" ? "EASTERN BADLANDS" : r === "town" ? "COUNTY TOWN" : "PALM CITY";
   }
 
@@ -779,9 +875,10 @@ const World = (() => {
     const pt = { x: q.x + Math.cos(a) * d, y: q.y + Math.sin(a) * d };
     return water(pt.x, pt.y) || polyAt(pt.x, pt.y, 6) ? null : pt;
   }
+  const LEG = MD.legacy; // scatter inside the original county only, so it stays as it was
   const packages = [];
   for (let k = 0; packages.length < 50 && k < 12000; k++) {
-    const i = 2 + Math.floor(hash(k, 3, 11) * (cols - 4)), j = 2 + Math.floor(hash(k, 5, 13) * (rows - 4));
+    const i = 2 + Math.floor(hash(k, 3, 11) * (LEG.cols - 4)), j = 2 + Math.floor(hash(k, 5, 13) * (LEG.rows - 4));
     const p = k % 2 ? spotPoly(k) : spotNear(i, j, k * 3);
     if (!p || packages.some(q => Math.abs(q.x - p.x) + Math.abs(q.y - p.y) < 20 * B)) continue;
     packages.push({ id: "pkg" + packages.length, ...p });
@@ -789,7 +886,7 @@ const World = (() => {
   const PICKUP_KINDS = ["health", "armor", "pistol", "smg", "shotgun", "health", "cash", "rifle", "grenade", "armor"];
   const pickups = [];
   for (let k = 0; pickups.length < 70 && k < 4000; k++) {
-    const i = 2 + Math.floor(hash(k, 7, 21) * (cols - 4)), j = 2 + Math.floor(hash(k, 9, 23) * (rows - 4));
+    const i = 2 + Math.floor(hash(k, 7, 21) * (LEG.cols - 4)), j = 2 + Math.floor(hash(k, 9, 23) * (LEG.rows - 4));
     const r = region(i, j), urb = urban(r);
     if (!urb && hash(k, 1, 5) > .3) continue;
     const p = urb ? spotNear(i, j, k * 5 + 1) : spotPoly(k * 7 + 2);
@@ -949,6 +1046,29 @@ const World = (() => {
         bld(L.x + 120, L.y + 125, 62, 44, "shack");
         scatter(6, ["cactus", "rock"]);
       } else scatter(5 + Math.floor(r() * 9), ["cactus", "cactus", "rock", "bush"]);
+      L.props = L.props.filter(notOnBuilding);
+    } else if (L.region === "mountain") {
+      // crags where the ground is high, boulders and scrub on the slopes; low saddles stay open
+      L.type = "mountain";
+      const e = elev(L.x + 160, L.y + 160), n = e > .72 ? 3 : e > .5 ? 2 : e > .3 ? 1 : 0;
+      for (let k = 0; k < n; k++) {
+        const w = 70 + r() * (60 + 110 * e), h = 64 + r() * (50 + 100 * e);
+        const x = L.x + 8 + r() * Math.max(1, B - w - 50), y = L.y + 8 + r() * Math.max(1, B - h - 50);
+        if (roadAt(x + w / 2, y + h / 2, Math.max(w, h) / 2 + 40)) continue;
+        bld(x, y, w, h, "crag", { floors: 3 + Math.round(elev(x + w / 2, y + h / 2) * 10) });
+      }
+      scatter(3 + Math.floor(r() * (5 + 8 * (1 - e))), ["rock", "rock", "rock", "bush", "cactus"]);
+      L.props = L.props.filter(p => notOnBuilding(p) && !water(p.x, p.y));
+    } else if (L.region === "plain") {
+      // open country east of the Strait: grass, scattered trees, the odd farm
+      const roll = r();
+      if (roll < .03 && !roadAt(L.x + 160, L.y + 160, 120)) {
+        L.type = "farm";
+        gnd(L.x + 70, L.y + 90, 190, 150, "dirt");
+        bld(L.x + 100, L.y + 110, 70, 50, "ranch");
+        prop(L.x + 220, L.y + 200, "log");
+        scatter(6, ["oak", "palm", "bush"]);
+      } else scatter(6 + Math.floor(r() * 12), ["oak", "oak", "palm", "bush", "bush", "rock"]);
       L.props = L.props.filter(notOnBuilding);
     } else if (L.region === "beach") {
       L.type = "beach";
@@ -1575,7 +1695,10 @@ const World = (() => {
     lot, blocked, wallAt, eachNear, eachLotNear, nearestNode, findPath, merged, cellType,
     polys, pnodes, attach, link, polyAt, polyName, nearestPoly, polyLane, segsAt, nearestAny, roadSpot, gkey,
     ZONES, zoneAt, isRoundabout, roundabouts, RB, ISLAND, culdesacs, miniRb, MRB, MISLAND, miniAt, miniOf: key => miniRb.find(m2 => m2.key === key) || null, isMiniRb: key => miniRb.some(m2 => m2.key === key), JN,
-    signals, sigState, sigArms, inArt, ART_NAME, nearCanal, CANAL
+    signals, sigState, sigArms, inArt, ART_NAME, nearCanal, CANAL,
+    MAP: MD, LABELS: MD.labels, elev, elevGrid, waterBodyAt, terrainAt, inPoly,
+    // does this cell need its water drawn? (cheap test before sampling water() across it)
+    nearWaterCell: (i, j, reg = region(i, j)) => nearCanal(i, j) || reg === "beach" || reg === "ocean" || nearWaterBody(i, j) || Math.abs((i + .5) * B - riverX((j + .5) * B)) < 1.6 * B || Math.hypot((i + .5) * B - LAKE.x, (j + .5) * B - LAKE.y) < LAKE.r * 1.3 + B
   };
 })();
 if (typeof module !== "undefined") module.exports = World;

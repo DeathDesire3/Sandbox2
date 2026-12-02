@@ -42,7 +42,7 @@ const Art = (() => {
     return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
   }
 
-  const GROUND = { city: "#b6ab91", town: "#b5ab8b", forest: "#859263", desert: "#d5b884", beach: "#e4d2a2", airport: "#a39e8c", ocean: "#4d8f98" };
+  const GROUND = { city: "#b6ab91", town: "#b5ab8b", forest: "#859263", desert: "#d5b884", beach: "#e4d2a2", airport: "#a39e8c", ocean: "#4d8f98", mountain: "#d5b884", plain: "#93a266" };
   const GK = { lot: "#96968a", plaza: "#c7bda6", lawn: "#91a06e", yard: "#a29b88", drive: "#aaa493", path: "#cdbf9f", dirt: "#b39d76", garage: "#59605c", bay: "#4f5c5a", showfloor: "#d9d6cb", range: "#8d8a74", pitch: "#6f9757", flowers: "#6a8659", court: "#4f7f8a", canopy: "#dcd5c3", sand: "#e0cc9a", carpet: "#8a1f2b" };
   const ASPHALT = "#666966";
 
@@ -153,7 +153,7 @@ const Art = (() => {
 
   // ---------------------------------------------------------------- buildings
   function shadowOf(c, b) {
-    if (!b.floors) return;
+    if (!b.floors || b.style === "crag") return; // crags cast their own rounded shadow
     const s = Math.min(34, 5 + b.floors * 2.1);
     poly(c, [[b.x + 3, b.y + 3], [b.x + b.w, b.y], [b.x + b.w + s, b.y + s], [b.x + b.w + s, b.y + b.h + s], [b.x + s, b.y + b.h + s], [b.x, b.y + b.h]], "rgba(44,46,38,.3)");
   }
@@ -224,6 +224,16 @@ const Art = (() => {
         const col = b.color || "#a8553f";
         rect(c, x, y, w, h, shade(col, -.3)); rect(c, x + 1, y + 1, w - 2, h - 2, col);
         for (let k = 4; k < w - 2; k += 4) rect(c, x + k, y + 1, 1, h - 2, shade(col, -.18));
+        return;
+      }
+      case "crag": {
+        const cx = x + w / 2, cy = y + h / 2, N = 16;
+        const pts = []; for (let k = 0; k < N; k++) { const a = k / N * Math.PI * 2, rr = .74 + rnd(k) * .26; pts.push([cx + Math.cos(a) * w / 2 * rr, cy + Math.sin(a) * h / 2 * rr]); }
+        const layer = (f, dy, col) => poly(c, pts.map(([px, py]) => [cx + (px - cx) * f + (rnd(px | 0) - .5) * 4 * (1 - f), cy + (py - cy) * f - dy]), col);
+        const so = 6 + (b.floors || 3) * 1.6; poly(c, pts.map(([px, py]) => [px + so, py + so * 1.1]), "#3e271a48");
+        layer(1, 0, "#7a4a31"); layer(.86, 3, "#8f5838"); layer(.7, 6, "#a56a44"); layer(.52, 9, "#ba7d52"); layer(.32, 12, "#cd9362");
+        for (let k = 0; k < 7; k++) { const a = rnd(k + 30) * Math.PI * 2, r0 = .2 + rnd(k + 50) * .4; rect(c, cx + Math.cos(a) * w * r0 / 2, cy + Math.sin(a) * h * r0 / 2 - 6, 5 + rnd(k + 70) * 9, 1.4, "#5b372466"); }
+        for (let k = 0; k < 5; k++) rect(c, cx - w * .12 + rnd(k + 90) * w * .24, cy - h * .12 + rnd(k + 95) * h * .24 - 12, 3, 1.4, "#e9b27f99");
         return;
       }
       case "mesa": {
@@ -361,7 +371,7 @@ const Art = (() => {
     const nodes = [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]].map(([a, b]) => ({ a, b, h: W.nodeHW(a, b) })).filter(n => n.h);
     if (!segs.length && !nodes.length) return;
     const e = urb ? W.SIDEWALK : 6;
-    const ec = urb ? "#cfc6ad" : reg === "desert" ? "#c4ab7c" : reg === "beach" ? "#d6c393" : reg === "airport" ? "#8f8b7c" : "#a2a07b";
+    const ec = urb ? "#cfc6ad" : reg === "desert" ? "#c4ab7c" : reg === "mountain" ? "#b99572" : reg === "beach" ? "#d6c393" : reg === "airport" ? "#8f8b7c" : "#a2a07b";
     for (const s of segs) { const hw = HW[s.cl] + e; if (s.v) rect(c, s.x - hw, s.y, hw * 2, B, ec); else rect(c, s.x, s.y - hw, B, hw * 2, ec); }
     for (const n of nodes) rect(c, n.a * B - n.h - e, n.b * B - n.h - e, (n.h + e) * 2, (n.h + e) * 2, ec);
     const rbs = nodes.filter(n => W.isRoundabout(n.a, n.b));
@@ -447,7 +457,7 @@ const Art = (() => {
       c.beginPath(); c.moveTo(sg.x1 + nx, sg.y1 + ny); c.lineTo(sg.x2 + nx, sg.y2 + ny); c.stroke();
       if (dash) { c.setLineDash([]); c.lineCap = "round"; }
     };
-    const shoulder = urb ? "#cfc6ad" : reg === "desert" ? "#c4ab7c" : reg === "beach" ? "#d6c393" : reg === "airport" ? "#8f8b7c" : "#a2a07b";
+    const shoulder = urb ? "#cfc6ad" : reg === "desert" ? "#c4ab7c" : reg === "mountain" ? "#b99572" : reg === "beach" ? "#d6c393" : reg === "airport" ? "#8f8b7c" : "#a2a07b";
     for (const sg of segs) seg(sg, sg.hw * 2 + (sg.cls === 3 ? 16 : 12), shoulder);
     const bulbs = W.culdesacs.map(k => W.pnodes.get(k)).filter(n => n && n.x > i * B - 80 && n.x < (i + 1) * B + 80 && n.y > j * B - 80 && n.y < (j + 1) * B + 80);
     for (const n of bulbs) ellipse(c, n.x, n.y, 52, 52, shoulder);
@@ -564,7 +574,47 @@ const Art = (() => {
       if (W.water(x, y)) rect(c, x, y, 5 + W.hash(i, j, k) * 6, 1, "#8cc4c4");
     }
   }
-  const nearWater = (i, j, reg) => W.nearCanal(i, j) || reg === "beach" || reg === "ocean" || Math.abs((i + .5) * B - W.riverX((j + .5) * B)) < 1.6 * B || Math.hypot((i + .5) * B - W.LAKE.x, (j + .5) * B - W.LAKE.y) < W.LAKE.r * 1.3 + B;
+  // mountain ground: colour by height, stepped into terraces with contour lines, lit from the north-west
+  const RAMP = [[0, [213, 184, 132]], [.18, [203, 162, 113]], [.38, [188, 134, 91]], [.58, [168, 110, 73]], [.78, [146, 92, 61]], [1, [124, 79, 54]]];
+  function rampAt(e) {
+    for (let k = 1; k < RAMP.length; k++) if (e <= RAMP[k][0]) { const [e0, c0] = RAMP[k - 1], [e1, c1] = RAMP[k], t = (e - e0) / (e1 - e0); return c0.map((v, n) => v + (c1[n] - v) * t); }
+    return RAMP[RAMP.length - 1][1];
+  }
+  let reliefCv = null;
+  const LEVELS = 9;
+  function relief(c, i, j) {
+    const g = 10, n = B / g, x0 = i * B, y0 = j * B, N2 = n + 2;
+    if (!reliefCv) reliefCv = mk(n, n);
+    const m = reliefCv.getContext("2d"), img = m.createImageData(n, n), d = img.data;
+    const E = W.elevGrid(x0 - g / 2, y0 - g / 2, g, N2, N2); // heights at sample centres, with a one-sample border
+    const at = (a, b) => E[(b + 1) * N2 + a + 1];
+    for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
+      const e = at(a, b), band = Math.floor(e * LEVELS), stepped = .6 * e + .4 * (band + .5) / LEVELS;
+      const col = rampAt(e < .02 ? e : stepped), lit = (at(a - 1, b - 1) - at(a + 1, b + 1)) * 26;
+      const f = 1 + Math.max(-.32, Math.min(.28, lit)), o = (b * n + a) * 4;
+      d[o] = col[0] * f; d[o + 1] = col[1] * f; d[o + 2] = col[2] * f; d[o + 3] = 255;
+    }
+    m.putImageData(img, 0, 0);
+    c.save(); c.imageSmoothingEnabled = true; c.drawImage(reliefCv, 0, 0, n, n, x0, y0, B, B);
+    // contour lines, traced between samples (marching squares) so they come out smooth
+    c.beginPath();
+    const px = a => x0 + (a + .5) * g, py = b => y0 + (b + .5) * g;
+    for (let L = 1; L < LEVELS; L++) {
+      const v = L / LEVELS;
+      for (let b = -1; b < n; b++) for (let a = -1; a < n; a++) {
+        const e00 = at(a, b), e10 = at(a + 1, b), e01 = at(a, b + 1), e11 = at(a + 1, b + 1);
+        const k = (e00 > v) | (e10 > v) << 1 | (e11 > v) << 2 | (e01 > v) << 3;
+        if (k === 0 || k === 15) continue;
+        const top = [px(a) + g * (v - e00) / (e10 - e00), py(b)], bot = [px(a) + g * (v - e01) / (e11 - e01), py(b + 1)];
+        const lef = [px(a), py(b) + g * (v - e00) / (e01 - e00)], rig = [px(a + 1), py(b) + g * (v - e10) / (e11 - e10)];
+        const segs = { 1: [lef, top], 2: [top, rig], 3: [lef, rig], 4: [rig, bot], 5: [lef, top, rig, bot], 6: [top, bot], 7: [lef, bot], 8: [bot, lef], 9: [bot, top], 10: [top, rig, bot, lef], 11: [bot, rig], 12: [rig, lef], 13: [rig, top], 14: [top, lef] }[k];
+        for (let q = 0; q < segs.length; q += 2) { c.moveTo(segs[q][0], segs[q][1]); c.lineTo(segs[q + 1][0], segs[q + 1][1]); }
+      }
+    }
+    c.strokeStyle = "rgba(78,46,28,.3)"; c.lineWidth = 1.3; c.lineCap = "round"; c.stroke();
+    c.restore();
+  }
+  const nearWater = (i, j, reg) => W.nearWaterCell(i, j, reg);
 
   function tile(i, j) {
     const key = i + "," + j;
@@ -579,6 +629,8 @@ const Art = (() => {
     for (let k = 0; k < (urb ? 380 : 700); k++) rect(c, x0 + rnd(k + 400) * B, y0 + rnd(k + 1500) * B, 1 + rnd(k + 2400) * 4, 1, k % 3 === 0 ? "#f2e1b84d" : "#524e3a24");
     if (reg === "forest") for (let k = 0; k < 40; k++) ellipse(c, x0 + rnd(k + 60) * B, y0 + rnd(k + 90) * B, 8 + rnd(k) * 10, 5 + rnd(k + 7) * 6, k % 2 ? "#7a8a5a55" : "#95a06a44");
     if (reg === "desert") for (let k = 0; k < 18; k++) ellipse(c, x0 + rnd(k + 60) * B, y0 + rnd(k + 90) * B, 14 + rnd(k) * 16, 4 + rnd(k + 7) * 4, "#c9a87266");
+    if (reg === "mountain") relief(c, i, j);
+    if (reg === "plain") for (let k = 0; k < 46; k++) ellipse(c, x0 + rnd(k + 60) * B, y0 + rnd(k + 90) * B, 7 + rnd(k) * 12, 4 + rnd(k + 7) * 6, k % 3 ? "#7f915755" : "#adb57a44");
     if (nearWater(i, j, reg)) waterLayer(c, i, j);
     for (const p of W.PIERS) pier(c, p, i, j);
     for (const g of L.ground) groundPatch(c, g, L);

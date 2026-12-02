@@ -9,7 +9,7 @@ function start(storage = new Map()) {
     EventTarget, CustomEvent, console,
     localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) }
   });
-  for (const name of ["world", "data", "gangs", "interior", "entities", "sim"]) {
+  for (const name of ["mapdata", "world", "data", "gangs", "interior", "entities", "sim"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../game", name + ".js"), "utf8"), context, { filename: name + ".js" });
   }
   const game = vm.runInContext("Game", context), world = vm.runInContext("World", context), ent = vm.runInContext("Ent", context), data = vm.runInContext("Data", context), gangs = vm.runInContext("Gangs", context);
@@ -24,10 +24,35 @@ function start(storage = new Map()) {
   return { game, world, ent, data, gangs, step, storage, enterStarter, visit };
 }
 
-test("the county is big: 256×192 blocks with an organic ~12,000-block city, forest, desert, beach and water", () => {
+test("the map grows east from the map file: the Redrock Range, the Strait, and open land for Marina City", () => {
   const { world } = start();
-  assert.equal(world.width, 81920);
-  assert.equal(world.height, 61440);
+  const B = world.B, count = {};
+  for (let i = 256; i < world.cols; i++) for (let j = 0; j < world.rows; j++) { const r = world.region(i, j); count[r] = (count[r] || 0) + 1; }
+  assert.ok(count.mountain > 3000 && count.plain > 15000, "mountains and the east plain");
+  // the Strait splits the county from top to bottom and joins the sea
+  for (let y = 2; y < 200; y += 6) assert.ok(world.water(305 * B, y * B), "strait at " + y);
+  assert.equal(world.district(305 * B, 80 * B), "The Strait");
+  assert.ok(!world.water(320 * B, 150 * B) && !world.water(280 * B, 120 * B), "land on both sides");
+  assert.ok(world.coastY(380 * B) > world.coastY(200 * B) + 20 * B, "the east shore reaches further south");
+  // the range is high along its spine and falls away to the desert; crags block the peaks
+  assert.ok(world.elev(286 * B, 80 * B) > world.elev(268 * B, 80 * B));
+  assert.equal(world.elev(240 * B, 80 * B), 0);
+  assert.equal(world.surface(286.5 * B, 80.5 * B), "rock");
+  let crags = 0;
+  for (let j = 20; j < 160; j += 3) for (let i = 270; i < 298; i += 2) crags += world.lot(i, j).buildings.filter(b => b.style === "crag").length;
+  assert.ok(crags > 60, "crags: " + crags);
+  assert.equal(world.district(286 * B, 80 * B), "Redrock Range");
+  assert.equal(world.area(380 * B, 60 * B), "EAST OF THE STRAIT");
+  assert.equal(world.district(380 * B, (world.coastY(380 * B) / B - 1) * B), "East Coast");
+  // the country roads come from the map file
+  for (const r of world.MAP.roads) assert.ok(world.polys.some(p => p.name === r.name), r.name);
+  assert.ok(world.LABELS.some(l => l[0] === "MARINA CITY"));
+});
+
+test("the county is big: 448×210 blocks with an organic ~12,000-block city, forest, desert, beach and water", () => {
+  const { world } = start();
+  assert.equal(world.width, 448 * 320);
+  assert.equal(world.height, 210 * 320);
   const count = {};
   for (let i = 0; i < world.cols; i++) for (let j = 0; j < world.rows; j++) { const r = world.region(i, j); count[r] = (count[r] || 0) + 1; }
   assert.ok(count.city > 11000, "city is big");

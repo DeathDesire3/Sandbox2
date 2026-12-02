@@ -57,8 +57,8 @@ const Ent = (() => {
       return;
     }
     const surf = W.surface(v.x, v.y);
-    const rough = surf === "grass" || surf === "sand";
-    const off = rough ? (M.offroad ? (surf === "sand" ? .92 : .95) : surf === "sand" ? .62 : .74) : 1;
+    const rough = surf === "grass" || surf === "sand" || surf === "rock";
+    const off = rough ? (M.offroad ? (surf === "rock" ? .8 : surf === "sand" ? .92 : .95) : surf === "rock" ? .48 : surf === "sand" ? .62 : .74) : 1;
     const max = M.max * off * (v.boost || 1);
     if (!v.dead && (c.steer || 0)) {
       const vf0 = fwdSpeed(v);
