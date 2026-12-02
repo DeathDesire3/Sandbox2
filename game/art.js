@@ -378,6 +378,36 @@ const Art = (() => {
       }
     }
   }
+  function polyRoads(c, i, j, urb, reg) {
+    const segs = W.segsAt(i, j);
+    if (!segs.length) return;
+    c.save();
+    c.lineCap = "round"; c.lineJoin = "round";
+    const seg = (sg, w, col, off = 0, dash = null) => {
+      const dx = sg.x2 - sg.x1, dy = sg.y2 - sg.y1, l = Math.hypot(dx, dy) || 1, nx = -dy / l * off, ny = dx / l * off;
+      c.strokeStyle = col; c.lineWidth = w;
+      if (dash) { c.setLineDash(dash); c.lineDashOffset = sg.cum; c.lineCap = "butt"; }
+      c.beginPath(); c.moveTo(sg.x1 + nx, sg.y1 + ny); c.lineTo(sg.x2 + nx, sg.y2 + ny); c.stroke();
+      if (dash) { c.setLineDash([]); c.lineCap = "round"; }
+    };
+    const shoulder = urb ? "#cfc6ad" : reg === "desert" ? "#c4ab7c" : reg === "beach" ? "#d6c393" : reg === "airport" ? "#8f8b7c" : "#a2a07b";
+    for (const sg of segs) seg(sg, sg.hw * 2 + (sg.cls === 3 ? 16 : 12), shoulder);
+    for (const sg of segs) {
+      const wet = W.water((sg.x1 + sg.x2) / 2, (sg.y1 + sg.y2) / 2);
+      if (wet) { seg(sg, sg.hw * 2 + 12, "#d5cbb0"); seg(sg, sg.hw * 2 + 4, "#8a8578"); }
+    }
+    for (const sg of segs) seg(sg, sg.hw * 2, sg.cls === 3 ? "#5c5f5d" : sg.cls === 2 ? "#626563" : "#686b67");
+    for (const sg of segs) {
+      if (sg.cls === 1) seg(sg, 2, "#d6bb7e", 0, [12, 12]);
+      else if (sg.cls === 2) { seg(sg, 1.6, "#d6bb7e", -2); seg(sg, 1.6, "#d6bb7e", 2); seg(sg, 1.6, "#dedad0", -23, [14, 14]); seg(sg, 1.6, "#dedad0", 23, [14, 14]); }
+      else {
+        seg(sg, 7, "#a9a79a"); seg(sg, 2, "#c9c6b6");
+        seg(sg, 1.6, "#e8e4d8", -26, [16, 14]); seg(sg, 1.6, "#e8e4d8", 26, [16, 14]);
+        seg(sg, 1.4, "#e8e4d8", -(sg.hw - 4)); seg(sg, 1.4, "#e8e4d8", sg.hw - 4);
+      }
+    }
+    c.restore();
+  }
   function runway(c, i, j) {
     const x0 = i * B, y0 = j * B;
     const clip = (x, y, w, h, col) => { const ax = Math.max(x, x0), ay = Math.max(y, y0), bx = Math.min(x + w, x0 + B), by = Math.min(y + h, y0 + B); if (bx > ax && by > ay) rect(c, ax, ay, bx - ax, by - ay, col); };
@@ -451,6 +481,7 @@ const Art = (() => {
     for (const g of L.ground) groundPatch(c, g, L);
     if (reg === "airport") runway(c, i, j);
     roads(c, i, j, urb, reg);
+    polyRoads(c, i, j, urb, reg);
     for (const s of L.ramps) ramp(c, s);
     for (const b of L.buildings) shadowOf(c, b);
     L.buildings.forEach((b, n) => building(c, b, L, n));

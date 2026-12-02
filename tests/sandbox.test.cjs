@@ -40,7 +40,7 @@ test("every venue marker is reachable and next to the road network", () => {
   const { world } = start();
   for (const v of world.places) {
     assert.equal(world.blocked(v.x, v.y, 6), false, v.id + " marker blocked");
-    assert.ok(world.nearestNode(v.x, v.y, 2) || world.surface(v.x, v.y) === "road", v.id + " has no road nearby");
+    assert.ok(world.nearestNode(v.x, v.y, 2) || world.roadAt(v.x, v.y, 80) || world.surface(v.x, v.y) === "road", v.id + " has no road nearby");
   }
 });
 
@@ -71,6 +71,28 @@ test("a new player can get in the starter car, drive and get out", () => {
   step(60, " ");
   game.enterExit();
   assert.equal(game.p.car, null);
+});
+
+test("curved expressways and country roads connect the county", () => {
+  const { world } = start();
+  const names = new Set(world.polys.map(p => p.name));
+  for (const n of ["Sundown Beltway", "Route 1", "Route 9", "Lakeshore Road", "Mesa Road"]) assert.ok(names.has(n), n);
+  // every town and the city can reach each other over the road graph
+  for (const [a, b] of [[[100, 128], [19, 60]], [[100, 128], [213, 100]], [[19, 60], "airE"], [[213, 100], "beltNW"]]) assert.ok(world.findPath(a, b), JSON.stringify([a, b]));
+  // the city has uneven blocks
+  const shapes = new Set();
+  for (let j = 40; j < 168; j += 3) for (let i = 70; i < 190; i += 3) { const L = world.lot(i, j); shapes.add(L.sw + "x" + L.sh); }
+  for (const sh of ["1x1", "2x1", "1x2", "2x2"]) assert.ok(shapes.has(sh), sh);
+});
+
+test("traffic drives the expressway", () => {
+  const { game, world, ent, step } = start();
+  game.p.x = 62 * 320; game.p.y = 104 * 320;
+  step(60 * 20);
+  const cars = ent.vehicles.filter(v => v.ai && v.ai.kind === "traffic");
+  assert.ok(cars.length >= 3, "highway traffic spawned");
+  assert.ok(cars.every(v => world.roadAt(v.x, v.y, 6)), "stays on the road");
+  assert.ok(cars.filter(v => ent.speedOf(v) > 150).length >= cars.length / 2, "highway speeds");
 });
 
 test("traffic drives on the roads and stops for lights", () => {

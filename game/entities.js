@@ -125,20 +125,57 @@ const Ent = (() => {
     const o = W.laneOffset(cls, lane);
     return { x: i * B - DX[d] * dist - DY[d] * o, y: j * B - DY[d] * dist + DX[d] * o };
   }
+  const cruiseFor = (cls, urb) => (urb ? (cls >= 2 ? 175 : 140) : cls === 3 ? 330 : cls === 2 ? 240 : 205) * (.85 + rand() * .3);
+  // queue the lane points of a curved road, then set up whatever comes at its far end
+  function polyPlan(v, p, fwd, lane, skipNear = null) {
+    const ai = v.ai, lp = W.polyLane(p, fwd, p.cls >= 2 ? lane : 0);
+    const endKey = fwd ? p.b : p.a, end = W.pnodes.get(endKey);
+    const gridEnd = end.grid, da = fwd ? p.db : p.da;
+    const xEnd = gridEnd ? W.crossHW(gridEnd[0], gridEnd[1], (da + 2) % 4) + 20 : 0;
+    for (const q of lp) {
+      if (skipNear && hyp(q.x - skipNear.x, q.y - skipNear.y) < skipNear.r) continue;
+      if (gridEnd && hyp(q.x - end.x, q.y - end.y) < xEnd) continue;
+      ai.wp.push(q);
+    }
+    ai.cls = p.cls; ai.came = { p, fwd }; ai.turnAt = -1;
+    if (ai.kind === "traffic") ai.cruise = cruiseFor(p.cls, false);
+    if (gridEnd) {
+      const [ti, tj] = gridEnd;
+      ai.d = (da + 2) % 4; ai.to = [ti, tj]; ai.pkey = null;
+      ai.wp.push(entryPoint(ti, tj, ai.d, p.cls, p.cls >= 2 ? lane : 0, xEnd - 10));
+      ai.stopIdx = ai.wp.length - 1;
+    } else { ai.to = null; ai.pkey = endKey; ai.stopIdx = -1; }
+  }
+  function goalScore(ai, x, y) { return Math.abs(x - ai.goal.x) + Math.abs(y - ai.goal.y) + rand() * 120; }
+  function planPolyNode(v) { // at a free junction out in the county
+    const ai = v.ai, n = W.pnodes.get(ai.pkey), came = ai.came;
+    let opts = n.adj.filter(o => !(came && o.p === came.p));
+    if (!opts.length) opts = n.adj;
+    let pick;
+    if (ai.goal) pick = opts.reduce((b, o) => { const far = W.pnodes.get(o.fwd ? o.p.b : o.p.a), sc = goalScore(ai, far.x, far.y); return !b || sc < b.sc ? { o, sc } : b; }, null).o;
+    else { const same = opts.filter(o => came && o.p.cls === came.p.cls && o.p.name === came.p.name); pick = same.length && rand() < .7 ? W.pick(same, rand()) : W.pick(opts, rand()); }
+    polyPlan(v, pick.p, pick.fwd, ai.lane || 0, { x: n.x, y: n.y, r: 8 });
+  }
   function planNext(v) { // extend waypoint list from the current target node
-    const ai = v.ai, [i, j] = ai.to, d = ai.d;
+    const ai = v.ai;
+    if (!ai.to) { if (ai.pkey) planPolyNode(v); return; }
+    const [i, j] = ai.to, d = ai.d;
     const opts = [];
-    for (let nd = 0; nd < 4; nd++) if (nd !== (d + 2) % 4 && W.edge(i, j, nd)) opts.push(nd);
+    for (let nd = 0; nd < 4; nd++) if (nd !== (d + 2) % 4 && W.link(i, j, nd)) opts.push(nd);
     let nd;
     if (ai.goal) { // greedy toward goal (cops)
       let best = Infinity;
       const all = opts.length ? opts : [(d + 2) % 4];
-      for (const o of all) { const ni = i + DX[o], nj = j + DY[o], dd = Math.abs(ni * B - ai.goal.x) + Math.abs(nj * B - ai.goal.y) + (rand() * 120); if (dd < best) { best = dd; nd = o; } }
+      for (const o of all) {
+        const at = !W.edge(i, j, o) && W.attach(i, j, o), far = at ? W.pnodes.get(at.fwd ? at.p.b : at.p.a) : null;
+        const dd = far ? goalScore(ai, far.x, far.y) : goalScore(ai, (i + DX[o]) * B, (j + DY[o]) * B);
+        if (dd < best) { best = dd; nd = o; }
+      }
     } else if (!opts.length) nd = (d + 2) % 4;
     else nd = opts.includes(d) && rand() < .55 ? d : W.pick(opts, rand());
-    const cls = W.edge(i, j, nd), cIn = W.edge(i, j, (d + 2) % 4) || cls;
+    const cls = W.link(i, j, nd), cIn = W.link(i, j, (d + 2) % 4) || cls;
     const xIn = W.crossHW(i, j, d), xOut = W.crossHW(i, j, nd);
-    const lane = cls === 2 ? ai.lane : 0, laneIn = cIn === 2 ? ai.lane : 0;
+    const lane = cls >= 2 ? (ai.lane || 0) : 0, laneIn = cIn >= 2 ? (ai.lane || 0) : 0;
     if (nd === (d + 2) % 4) { // U-turn: loop through the node
       ai.wp.push(entryPoint(i, j, d, cIn, laneIn, xIn + 4));
       ai.wp.push({ x: i * B + DX[d] * 6, y: j * B + DY[d] * 6 });
@@ -149,12 +186,22 @@ const Ent = (() => {
       const p1 = entryPoint(i, j, d, cIn, laneIn, 0), p2 = lanePoint(i, j, nd, cls, lane, 0);
       ai.wp.push({ x: p1.x * (1 - m) + p2.x * m + (DX[d] * (turnR ? -4 : 6)), y: p1.y * (1 - m) + p2.y * m + DY[d] * (turnR ? -4 : 6) });
     }
-    ai.wp.push(lanePoint(i, j, nd, cls, lane, xOut + 12));
-    ai.turnAt = nd !== d ? ai.wp.length - 1 : -1;
+    const turnAt = nd !== d ? ai.wp.length - 1 : -1;
     ai.from = [i, j];
+    const at = !W.edge(i, j, nd) && W.attach(i, j, nd);
+    if (at) { // onto a ramp, expressway or country road
+      ai.wp.push(lanePoint(i, j, nd, cls, lane, xOut + 12));
+      polyPlan(v, at.p, at.fwd, lane, { x: i * B, y: j * B, r: xOut + 40 });
+      ai.turnAt = turnAt;
+      return;
+    }
+    ai.wp.push(lanePoint(i, j, nd, cls, lane, xOut + 12));
+    ai.turnAt = turnAt;
     ai.d = nd;
     ai.to = [i + DX[nd], j + DY[nd]];
-    ai.cls = cls;
+    ai.cls = cls; ai.came = null;
+    const urb = W.urban(W.region(Math.min(W.cols - 1, i), Math.min(W.rows - 1, j)));
+    if (ai.kind === "traffic" && ai.cls !== ai.cruiseCls) { ai.cruise = cruiseFor(cls, urb); ai.cruiseCls = cls; }
     const [ti, tj] = ai.to;
     ai.wp.push(entryPoint(ti, tj, nd, cls, lane, W.crossHW(ti, tj, nd) + 10));
     ai.stopIdx = ai.wp.length - 1;
@@ -187,6 +234,11 @@ const Ent = (() => {
     const turnPt = ai.turnAt >= 0 ? ai.wp[ai.turnAt] : null;
     if (turnPt) { const dt2 = hyp(turnPt.x - v.x, turnPt.y - v.y); if (dt2 < 150) want = Math.min(want, 78 + dt2 * .4); }
     if (Math.abs(da) > .7) want = Math.min(want, 70);
+    if (ai.wp.length > 5) { // bends on curved roads
+      const w = ai.wp, a1 = Math.atan2(w[1].y - w[0].y, w[1].x - w[0].x), a2 = Math.atan2(w[5].y - w[4].y, w[5].x - w[4].x);
+      const bend = Math.abs(angDiff(a1, a2));
+      if (bend > .35) want = Math.min(want, Math.max(110, 330 - bend * 260));
+    }
     return want;
   }
   function throttle(v, want) {
@@ -217,8 +269,8 @@ const Ent = (() => {
     ai.panic = Math.max(0, (ai.panic || 0) - dt);
     want = follow(v, dt, want);
     // lights
-    const [ti, tj] = ai.to, stop = ai.wp[ai.stopIdx];
-    if (!ai.panic && stop && lights(ti, tj)) {
+    const [ti, tj] = ai.to || [-1, -1], stop = ai.wp[ai.stopIdx];
+    if (!ai.panic && ai.to && stop && lights(ti, tj)) {
       const st = lightState(ti, tj, ai.d, t), d = hyp(stop.x - v.x, stop.y - v.y);
       const ahead = (stop.x - v.x) * Math.cos(v.a) + (stop.y - v.y) * Math.sin(v.a);
       if (ahead > 2 && d < 170 && (st === "r" || st === "y" && d > 50)) want = Math.min(want, Math.max(0, (d - 14) * 1.3));
@@ -250,14 +302,34 @@ const Ent = (() => {
     const cls = W.edge(i, j, d);
     v.ai = { kind, from: [i, j], to: [i + DX[d], j + DY[d]], d, lane, cls, wp: [], prev: null, cruise: 0, panic: 0, stopIdx: -1, turnAt: -1 };
     const [ti, tj] = v.ai.to;
-    v.ai.wp.push(entryPoint(ti, tj, d, cls, cls === 2 ? lane : 0, W.crossHW(ti, tj, d) + 10));
+    v.ai.wp.push(entryPoint(ti, tj, d, cls, cls >= 2 ? lane : 0, W.crossHW(ti, tj, d) + 10));
     v.ai.stopIdx = 0;
     v.ai.prev = { x: v.x, y: v.y };
     const urb = W.urban(W.region(i, j));
-    v.ai.cruise = (urb ? (cls === 2 ? 175 : 140) : cls === 2 ? 250 : 200) * (.85 + rand() * .3);
+    v.ai.cruise = cruiseFor(cls, urb);
+  }
+  function startPoly(v, pp, kind = "traffic") { // put an AI car onto a curved road near pp = nearestPoly()
+    const fwd = rand() < .5, lane = pp.p.cls >= 2 ? (rand() < .5 ? 0 : 1) : 0, lp = W.polyLane(pp.p, fwd, lane);
+    let k = fwd ? pp.k : lp.length - 1 - pp.k;
+    k = clamp(k, 0, lp.length - 2);
+    v.x = lp[k].x; v.y = lp[k].y; v.a = Math.atan2(lp[k + 1].y - lp[k].y, lp[k + 1].x - lp[k].x);
+    v.ai = { kind, wp: [], prev: { x: v.x, y: v.y }, lane, cruise: cruiseFor(pp.p.cls, false), panic: 0, stopIdx: -1, turnAt: -1, to: null, d: 0 };
+    polyPlan(v, pp.p, fwd, lane, { x: v.x, y: v.y, r: 4 });
+    const first = v.ai.wp.findIndex(q => (q.x - v.x) * Math.cos(v.a) + (q.y - v.y) * Math.sin(v.a) > 10);
+    if (first > 0) { v.ai.wp.splice(0, first); if (v.ai.stopIdx >= 0) v.ai.stopIdx -= first; }
   }
   function spawnTraffic(x, y) {
-    const node = W.nearestNode(x, y, 2);
+    const node = W.nearestNode(x, y, 2), pp = W.nearestPoly(x, y, 420);
+    if (pp && (!node || pp.d < hyp(node[0] * B - x, node[1] * B - y))) {
+      if (W.water(pp.x, pp.y) && pp.p.cls < 3 || vehicles.some(o => Math.abs(o.x - pp.x) < 80 && Math.abs(o.y - pp.y) < 80)) return null;
+      const urb0 = W.urban(W.region(Math.floor(pp.x / B), Math.floor(pp.y / B)));
+      const v = spawnVehicle(W.pick(urb0 ? D.traffic.city : D.traffic.rural, rand()), pp.x, pp.y, 0);
+      v.driver = "npc"; v.npcLook = D.randomLook(rand);
+      startPoly(v, pp);
+      if (bodyBlocked(v, v.x, v.y, v.a) || vehicles.some(o => o !== v && hyp(o.x - v.x, o.y - v.y) < 60)) { vehicles.splice(vehicles.indexOf(v), 1); return null; }
+      const sp = v.ai.cruise * .8; v.vx = Math.cos(v.a) * sp; v.vy = Math.sin(v.a) * sp;
+      return v;
+    }
     if (!node) return null;
     const [i, j] = node, ds = [0, 1, 2, 3].filter(d => W.edge(i, j, d));
     if (!ds.length) return null;
@@ -284,7 +356,15 @@ const Ent = (() => {
       const ang = rand() * Math.PI * 2, dist = G.viewR + 180 + rand() * 300;
       const x = px + Math.cos(ang) * dist, y = py + Math.sin(ang) * dist;
       const node = W.nearestNode(x, y, 3);
-      if (!node) continue;
+      if (!node) {
+        const pp = W.nearestPoly(x, y, 500);
+        if (!pp || vehicles.some(o => Math.abs(o.x - pp.x) < 60 && Math.abs(o.y - pp.y) < 60)) continue;
+        const v = spawnVehicle("police", pp.x, pp.y, 0);
+        v.driver = "cop"; v.crew = G.wanted.level >= 3 ? 2 : 1 + (rand() < .5 ? 1 : 0); v.siren = true;
+        startPoly(v, pp, "cop");
+        v.ai.goal = { x: px, y: py }; v.ai.cruise = 360;
+        return v;
+      }
       const [i, j] = node, ds = [0, 1, 2, 3].filter(d => W.edge(i, j, d));
       if (!ds.length) continue;
       const d = ds.reduce((b, o) => hyp((i + DX[o]) * B - px, (j + DY[o]) * B - py) < hyp((i + DX[b]) * B - px, (j + DY[b]) * B - py) ? o : b, ds[0]);
@@ -332,8 +412,9 @@ const Ent = (() => {
       ai.direct = true;
     } else {
       if (ai.direct) { // rejoin road network
-        const n = W.nearestNode(v.x, v.y, 3);
-        if (n) { const [i, j] = n, ds = [0, 1, 2, 3].filter(k => W.edge(i, j, k)); if (ds.length) { startTraffic(v, i, j, W.pick(ds, rand()), 0, "cop"); v.ai.goal = { x: tgt.x, y: tgt.y }; v.ai.cruise = 330; } }
+        const n = W.nearestNode(v.x, v.y, 3), pp = W.nearestPoly(v.x, v.y, 300);
+        if (pp && (!n || pp.d < hyp(n[0] * B - v.x, n[1] * B - v.y))) { const keep = { x: v.x, y: v.y, a: v.a }; startPoly(v, pp, "cop"); Object.assign(v, keep); v.ai.goal = { x: tgt.x, y: tgt.y }; v.ai.cruise = 360; }
+        else if (n) { const [i, j] = n, ds = [0, 1, 2, 3].filter(k => W.edge(i, j, k)); if (ds.length) { startTraffic(v, i, j, W.pick(ds, rand()), 0, "cop"); v.ai.goal = { x: tgt.x, y: tgt.y }; v.ai.cruise = 330; } }
         ai.direct = false;
         return;
       }
@@ -366,11 +447,23 @@ const Ent = (() => {
     const da = angDiff(v.a, Math.atan2(ty - v.y, tx - v.x));
     v.ctl.steer = clamp(da * 2.8, -1, 1);
     let want = v.M.max * ai.skill;
-    const nxt = pts[k + 1];
-    if (nxt) {
-      const turn = Math.abs(angDiff(seg, Math.atan2(nxt.y - b.y, nxt.x - b.x)));
-      const db = hyp(b.x - v.x, b.y - v.y);
-      if (turn > .4) { const corner = 150 + (1 - turn / Math.PI) * 120; const brakeD = (speedOf(v) ** 2 - corner ** 2) / (2 * 380); if (db < Math.max(60, brakeD + 40)) want = Math.min(want, corner); }
+    // look ahead along the route for the sharpest bend within braking distance
+    const sp0 = speedOf(v);
+    let acc = hyp(b.x - v.x, b.y - v.y), prevA = seg;
+    for (let m = k; m < pts.length - 1 && acc < 520; m++) {
+      const q0 = pts[m], q1 = pts[m + 1], segLen = hyp(q1.x - q0.x, q1.y - q0.y);
+      // compare headings over ~120 units so gentle spline curves add up
+      let n2 = m + 1, run = segLen;
+      while (n2 < pts.length - 1 && run < 120) { run += hyp(pts[n2 + 1].x - pts[n2].x, pts[n2 + 1].y - pts[n2].y); n2++; }
+      const ah = Math.atan2(pts[n2].y - q0.y, pts[n2].x - q0.x);
+      const turn = Math.abs(angDiff(prevA, ah));
+      if (turn > .35) {
+        const corner = 140 + (1 - Math.min(1, turn / 1.6)) * 230;
+        const brakeD = (sp0 * sp0 - corner * corner) / (2 * 380);
+        if (acc < Math.max(50, brakeD + 40)) want = Math.min(want, corner);
+      }
+      if (m === k) prevA = Math.atan2(q1.y - q0.y, q1.x - q0.x);
+      acc += segLen;
     }
     if (Math.abs(da) > .6) want = Math.min(want, 150);
     want *= ai.band || 1;
@@ -731,7 +824,7 @@ const Ent = (() => {
     for (let k = vehicles.length - 1; k >= 0; k--) {
       const v = vehicles[k], d = hyp(v.x - px, v.y - py);
       if (v.driver === "player" || v.persistent || (v.ai && v.ai.kind === "racer")) continue;
-      const far = v.parkedId ? viewR + 500 : v.ai && v.ai.kind === "cop" ? viewR + 1100 : viewR + 420;
+      const far = v.parkedId ? viewR + 500 : v.ai && v.ai.kind === "cop" ? viewR + 1100 : v.ai && v.ai.cls === 3 ? viewR + 1000 : viewR + 420;
       const hopeless = v.ai && v.ai.kind === "traffic" && (v.ai.idle || 0) > 14 && d > viewR * .85;
       if (d > far || hopeless) { vehicles.splice(k, 1); if (v.parkedId) spawnedParked.delete(v.parkedId); }
     }
@@ -744,11 +837,18 @@ const Ent = (() => {
     if (spawnTimer <= 0 && !racing) {
       spawnTimer = .12;
       const low = G.S && G.S.lowSpec;
-      const want = urb ? (low ? 14 : 22) : reg === "airport" ? 2 : reg === "beach" ? 6 : low ? 5 : 7;
+      const nearHwy = W.segsAt(Math.floor(px / B), Math.floor(py / B)).length > 0 || W.nearestPoly(px, py, 900);
+      const want = urb ? (low ? 14 : 22) : reg === "airport" ? 3 : reg === "beach" ? 6 : nearHwy ? (low ? 7 : 11) : low ? 3 : 4;
       const have = vehicles.filter(v => v.ai && v.ai.kind === "traffic").length;
       if (have < want) {
         const ang = rand() * Math.PI * 2, dist = viewR + 60 + rand() * 260;
-        spawnTraffic(px + Math.cos(ang) * dist, py + Math.sin(ang) * dist);
+        let sx = px + Math.cos(ang) * dist, sy = py + Math.sin(ang) * dist;
+        if (!urb || rand() < .3) { // aim for a curved road in the spawn ring
+          const ring = [], R = viewR + 320;
+          W.eachNear(px, py, R, R, (i, j) => { for (const sg of W.segsAt(i, j)) { const d = hyp(sg.x1 - px, sg.y1 - py); if (d > viewR + 40 && d < R) ring.push(sg); } });
+          if (ring.length) { const sg = W.pick(ring, rand()); sx = sg.x1; sy = sg.y1; }
+        }
+        spawnTraffic(sx, sy);
       }
       spawnPedsAround(px, py, urb ? (low ? 18 : 30) : reg === "beach" ? (low ? 8 : 14) : 0, viewR);
       // police reinforcement

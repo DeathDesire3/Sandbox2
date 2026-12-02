@@ -53,10 +53,14 @@ row 0 ┌────────────── PINEWOOD FOREST ────
 - **Forest** to the west and north, with a lake. **Desert** to the east and south-east, with mesas and stunt ramps. The boundary is a wavy diagonal.
 - **Water.** A river runs north to south through the forest and the east side of the city into the ocean. Its smooth centre is `riverX(y)`. The ocean fills the south edge, with a beach band above it. Water is a solid barrier for people and cars. Bridges and the pier are the only ways across. (Swimming and sinking cars are on the roadmap.)
 
-**Roads** are axis-aligned lines on block boundaries, so every road node is a block corner `(i, j)`.
-- `vroad(i, j)` is the vertical segment on `x = i·B` from node `(i, j)` to `(i, j+1)`. `hroad(i, j)` is the horizontal segment on `y = j·B` from `(i, j)` to `(i+1, j)`. Each returns its road class: 0 none, 1 street (2 lanes, half-width 30), 2 avenue or highway (4 lanes, half-width 46).
-- City avenues run every 8 blocks and streets everywhere else, except inside merged 2×2 superblocks. Rural roads run every 16 blocks, and every 32nd line is a 4-lane highway. Highways cross the river on bridges. Smaller roads end at the bank.
-- Segments that touch the ocean or the lake are removed. Results are memoized in typed arrays.
+**Roads** come in two kinds.
+- **City and town grid.** Axis-aligned streets on block boundaries. `vroad(i, j)` and `hroad(i, j)` return 0 for none, 1 for a street (half-width 30) or 2 for an avenue (half-width 46). Avenues run every 8 blocks. The city is cut into 2×2 cells, and each cell can merge into one 2×2 lot, two 2×1 or 1×2 lots, or a single 2×1 or 1×2 lot. Merging removes streets, so blocks vary in size and many junctions are T-junctions.
+- **Curved roads.** Catmull-Rom splines between graph nodes (`World.polys`). Classes: 1 country road, 2 ramp or boulevard, 3 expressway (6 lanes, half-width 54, concrete median).
+  - **Sundown Beltway:** a ring around Palm City with ramps into 11 avenues and a highway bridge over the river.
+  - **Route 1 and Route 9:** expressways to Pinecrest and Dustwater.
+  - **Country roads:** Lakeshore Road, Timber Trail, Mesa Road, Airfield Road and Airfield Way.
+  - A curved road ends at a city/town grid node (leaving along an axis, so lanes, lights and crosswalks line up) or at a free junction.
+- Both kinds form one graph. `findPath` runs A* over grid nodes and junctions with a turn penalty, so GPS, cops and races use expressways. Traffic follows lane polylines on curved roads, slows for bends, and picks exits at junctions. Segments are spatially indexed per block (`segsAt`) for collision, rendering and spawning.
 
 **Lots.** Each block belongs to a lot: 1×1, or a 2×2 superblock in the city. A lot is generated once from its coordinates and district. It holds buildings, props such as trees, lamps, benches and pools, ground patches, parked cars, and light sources, all in world coordinates. Tiles draw every lot item that overlaps them, so big lots render seamlessly. Collision uses the same lot data.
 
@@ -132,7 +136,7 @@ The game clock runs 1 real second = 1 game minute. Night falls from 19:30 to 06:
 | Hidden packages | 50 across the county | $250 each, and a reward for all 50 |
 | Cheats | Type during play | Listed in the Field guide |
 
-**Races:** Palm Strip Sprint, Downtown Circuit (2 laps), River Run (bridges), Ocean Drive Dash, Terrace Loop, Pinewood Run, Redrock Rally, Airport Drag and the Sundown Grand Tour (cross-county). Routes are built at load time by an A* search on the road graph with a turn penalty, from a list of via-nodes, so they always follow real roads.
+**Races:** Palm Strip Sprint, Downtown Circuit (2 laps), River Run (bridges), Ocean Drive Dash, Terrace Loop, Beltway Blast (expressway), Pinewood Run, Redrock Rally, Airport Drag and the Sundown Grand Tour (cross-county). Routes are built at load time by an A* search on the road graph with a turn penalty, from a list of via-nodes, so they always follow real roads.
 
 ---
 

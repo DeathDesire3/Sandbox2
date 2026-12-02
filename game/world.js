@@ -6,7 +6,7 @@
 const World = (() => {
   const B = 320, cols = 256, rows = 192;
   const width = B * cols, height = B * rows;
-  const SIDEWALK = 16, HW = [0, 30, 46];
+  const SIDEWALK = 16, HW = [0, 30, 46, 54];
   const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -127,25 +127,33 @@ const World = (() => {
   const venueBlock = new Map();
   for (const v of places) if (!v.noLot) for (let a = 0; a < v.span; a++) for (let b = 0; b < v.span; b++) venueBlock.set((v.i + a) + "," + (v.j + b), v);
 
-  // ---------------------------------------------------------------- superblocks
+  // ---------------------------------------------------------------- uneven blocks
+  // The city is cut into 2×2 cells. A cell can be merged into one 2×2 lot (1), two 2×1 lots (2),
+  // two 1×2 lots (3), a 2×1 lot on top (4) or a 1×2 lot on the left (5). Merging removes streets,
+  // so blocks come in different sizes and many junctions become T-junctions.
   const CW = (CITY.x1 - CITY.x0) >> 1, CH = (CITY.y1 - CITY.y0) >> 1;
-  const mergeMemo = new Int8Array(CW * CH).fill(-1);
-  function merged(cx, cy) {
-    if (cx < 0 || cy < 0 || cx >= CW || cy >= CH) return false;
+  const cellMemo = new Int8Array(CW * CH).fill(-1);
+  function cellType(cx, cy) {
+    if (cx < 0 || cy < 0 || cx >= CW || cy >= CH) return 0;
     const k = cy * CW + cx;
-    if (mergeMemo[k] >= 0) return mergeMemo[k] === 1;
+    if (cellMemo[k] >= 0) return cellMemo[k];
     const i = CITY.x0 + 2 * cx, j = CITY.y0 + 2 * cy;
-    let res, venue = null;
+    let res = 0, venue = null;
     for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) venue = venue || venueBlock.get((i + a) + "," + (j + b));
-    if (venue) res = venue.span === 2 && venue.i === i && venue.j === j;
+    if (venue) res = venue.span === 2 && venue.i === i && venue.j === j ? 1 : 0;
     else {
-      const d = cityDistrict(i, j).id;
-      const p = d === "downtown" ? .3 : d === "terrace" || d === "foundry" ? .3 : .17;
-      res = hash(cx, cy, 77) < p;
+      const d = cityDistrict(i, j).id, r = hash(cx, cy, 77);
+      const t = d === "downtown" ? [.26, .36, .46, .5, .54] : d === "terrace" ? [.26, .32, .38, .48, .58] : d === "foundry" ? [.28, .4, .5, .55, .6] : [.15, .27, .39, .46, .53];
+      res = r < t[0] ? 1 : r < t[1] ? 2 : r < t[2] ? 3 : r < t[3] ? 4 : r < t[4] ? 5 : 0;
     }
-    mergeMemo[k] = res ? 1 : 0;
+    cellMemo[k] = res;
     return res;
   }
+  const merged = (cx, cy) => cellType(cx, cy) === 1;
+  // is the interior vertical street of a cell removed in row b (0 top, 1 bottom)?
+  const vGone = (t, b) => t === 1 || t === 2 || (t === 4 && b === 0);
+  // is the interior horizontal street removed in column a (0 left, 1 right)?
+  const hGone = (t, a) => t === 1 || t === 3 || (t === 5 && a === 0);
 
   // ---------------------------------------------------------------- roads
   function rawV(i, j) { // vertical segment x=i*B, from node (i,j) to (i,j+1)
@@ -153,25 +161,21 @@ const World = (() => {
     if (i >= CITY.x0 && i <= CITY.x1 && j >= CITY.y0 && j < CITY.y1) {
       const o = i - CITY.x0;
       if (o % 8 === 0) return 2;
-      if (o % 2 === 1 && merged((o - 1) >> 1, (j - CITY.y0) >> 1)) return 0;
+      if (o % 2 === 1 && vGone(cellType((o - 1) >> 1, (j - CITY.y0) >> 1), (j - CITY.y0) & 1)) return 0;
       return 1;
     }
     for (const t of TOWNS) if (i >= t.x0 && i <= t.x1 && j >= t.y0 && j < t.y1) return 1;
-    if (i > AIRPORT.x0 && i < AIRPORT.x1 && j >= AIRPORT.y0 && j < AIRPORT.y1) return 0;
-    if (mod(i - CITY.x0, 16) === 0) return mod(i - CITY.x0, 32) === 0 ? 2 : 1;
-    return 0;
+    return 0; // the countryside uses curved roads (see polylines below)
   }
   function rawH(i, j) { // horizontal segment y=j*B, from node (i,j) to (i+1,j)
     if (j <= 0 || j >= rows || i < 0 || i >= cols) return 0;
     if (j >= CITY.y0 && j <= CITY.y1 && i >= CITY.x0 && i < CITY.x1) {
       const o = j - CITY.y0;
       if (o % 8 === 0) return 2;
-      if (o % 2 === 1 && merged((i - CITY.x0) >> 1, (o - 1) >> 1)) return 0;
+      if (o % 2 === 1 && hGone(cellType((i - CITY.x0) >> 1, (o - 1) >> 1), (i - CITY.x0) & 1)) return 0;
       return 1;
     }
     for (const t of TOWNS) if (j >= t.y0 && j <= t.y1 && i >= t.x0 && i < t.x1) return 1;
-    if (j > AIRPORT.y0 && j < AIRPORT.y1 && i >= AIRPORT.x0 && i < AIRPORT.x1) return 0;
-    if (mod(j - CITY.y0, 16) === 0) return mod(j - CITY.y0, 32) === 0 ? 2 : 1;
     return 0;
   }
   function nearWater(x0, y0, x1, y1) { // cheap bounding test before sampling
@@ -217,12 +221,161 @@ const World = (() => {
     for (let x = i * B; x <= (i + 1) * B; x += 32) if (inRiver(x, j * B)) return true;
     return false;
   };
-  // edge from node (i,j) in direction d (0 E, 1 S, 2 W, 3 N)
+  // ---------------------------------------------------------------- curved roads (expressways, ramps, country roads)
+  // Each poly road is a smooth spline between two graph nodes. A node is either a city/town grid
+  // node ("g<i>,<j>") or a free junction out in the county. Grid ends leave the node along an axis
+  // so the grid's lanes, lights and crosswalks line up with them.
+  const polys = [], pnodes = new Map(), attachMap = new Map();
+  const gkey = (i, j) => "g" + i + "," + j;
+  function pnode(key, x, y, grid = null) {
+    let n = pnodes.get(key);
+    if (!n) { n = { key, x, y, grid, adj: [] }; pnodes.set(key, n); }
+    return n;
+  }
+  const axisDir = (dx, dy) => Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 2) : (dy >= 0 ? 1 : 3);
+  function spline(ctrl, step = 34) {
+    const out = [];
+    for (let k = 0; k < ctrl.length - 1; k++) {
+      const p0 = ctrl[Math.max(0, k - 1)], p1 = ctrl[k], p2 = ctrl[k + 1], p3 = ctrl[Math.min(ctrl.length - 1, k + 2)];
+      const n = Math.max(1, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / step));
+      for (let s = 0; s < n; s++) {
+        const t = s / n, t2 = t * t, t3 = t2 * t;
+        const f = (a, b, c, d) => .5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+        out.push({ x: f(p0[0], p1[0], p2[0], p3[0]), y: f(p0[1], p1[1], p2[1], p3[1]) });
+      }
+    }
+    const l = ctrl[ctrl.length - 1];
+    out.push({ x: l[0], y: l[1] });
+    return out;
+  }
+  // end: [i, j] grid node, or "name" of a junction (its position given in J below)
+  const J = {
+    beltSW: [64, 160], belt152: [64, 152], belt120: [64, 120], belt88: [64, 88], belt56: [64, 56], beltNW: [64, 42],
+    beltN86: [86, 34], beltN118: [118, 34], beltN166: [166, 34], beltNE: [196, 42], beltE47: [196, 47],
+    beltE56: [196, 56], beltE88: [196, 88], beltE104: [196, 104], beltE120: [196, 120], beltE152: [196, 152], beltSE: [196, 160],
+    airE: [229, 47], mesaJ: [213, 104], mesaFar: [244, 124]
+  };
+  function addPoly(name, cls, a, ctrl, b) {
+    const endPos = e => typeof e === "string" ? J[e] : e;
+    const pa = endPos(a), pb = endPos(b);
+    const pts = [pa, ...ctrl, pb].map(q => [q[0] * B, q[1] * B]);
+    // grid ends leave along an axis for half a block
+    const lead = (g, next) => { const d = axisDir(next[0] - g[0], next[1] - g[1]); return { d, pt: [g[0] + DX[d] * B * .5, g[1] + DY[d] * B * .5] }; };
+    let da = -1, db = -1;
+    if (Array.isArray(a)) { const l = lead(pts[0], pts[1]); da = l.d; pts.splice(1, 0, l.pt); }
+    if (Array.isArray(b)) { const n = pts.length, l = lead(pts[n - 1], pts[n - 2]); db = l.d; pts.splice(n - 1, 0, l.pt); }
+    const sp = spline(pts);
+    const ka = Array.isArray(a) ? gkey(a[0], a[1]) : a, kb = Array.isArray(b) ? gkey(b[0], b[1]) : b;
+    const p = { id: polys.length, name, cls, a: ka, b: kb, pts: sp, da, db, len: 0 };
+    for (let k = 1; k < sp.length; k++) p.len += Math.hypot(sp[k].x - sp[k - 1].x, sp[k].y - sp[k - 1].y);
+    polys.push(p);
+    const na = pnode(ka, pa[0] * B, pa[1] * B, Array.isArray(a) ? a : null), nb = pnode(kb, pb[0] * B, pb[1] * B, Array.isArray(b) ? b : null);
+    na.adj.push({ p, fwd: true }); nb.adj.push({ p, fwd: false });
+    if (da >= 0) attachMap.set(a[0] + "," + a[1] + "," + da, { p, fwd: true });
+    if (db >= 0) attachMap.set(b[0] + "," + b[1] + "," + db, { p, fwd: false });
+    return p;
+  }
+  // Sundown Beltway: 6-lane expressway around Palm City
+  const BELT = "Sundown Beltway";
+  addPoly(BELT, 3, [70, 168], [[66, 167], [64, 163]], "beltSW");
+  addPoly(BELT, 3, "beltSW", [], "belt152");
+  addPoly(BELT, 3, "belt152", [], "belt120");
+  addPoly(BELT, 3, "belt120", [], "belt88");
+  addPoly(BELT, 3, "belt88", [], "belt56");
+  addPoly(BELT, 3, "belt56", [], "beltNW");
+  addPoly(BELT, 3, "beltNW", [[64.6, 37.5], [67, 34.6], [72, 34]], "beltN86");
+  addPoly(BELT, 3, "beltN86", [], "beltN118");
+  addPoly(BELT, 3, "beltN118", [], "beltN166");
+  addPoly(BELT, 3, "beltN166", [[188, 34], [193, 34.6], [195.4, 37.5]], "beltNE");
+  addPoly(BELT, 3, "beltNE", [], "beltE47");
+  addPoly(BELT, 3, "beltE47", [], "beltE56");
+  addPoly(BELT, 3, "beltE56", [], "beltE88");
+  addPoly(BELT, 3, "beltE88", [], "beltE104");
+  addPoly(BELT, 3, "beltE104", [], "beltE120");
+  addPoly(BELT, 3, "beltE120", [], "beltE152");
+  addPoly(BELT, 3, "beltE152", [], "beltSE");
+  addPoly(BELT, 3, "beltSE", [[196, 163], [194, 167]], [190, 168]);
+  // ramps into the avenues
+  for (const j of [56, 88, 120, 152]) { addPoly("Beltway ramp", 2, "belt" + j, [], [70, j]); addPoly("Beltway ramp", 2, "beltE" + j, [], [190, j]); }
+  for (const i of [86, 118, 166]) addPoly("Beltway ramp", 2, "beltN" + i, [], [i, 40]);
+  // expressways out to the towns
+  addPoly("Route 1", 3, "belt88", [[56, 88], [47, 84], [38, 76], [30, 69]], [24, 66]);
+  addPoly("Route 9", 3, "beltE88", [[201, 89], [205, 92.5]], [208, 94]);
+  // winding country roads
+  addPoly("Lakeshore Road", 1, [19, 60], [[19, 52], [20.5, 43], [22.6, 34], [25.4, 27], [29, 24.1], [37, 24], [44, 24.6], [51, 27], [57, 32.5], [61.5, 38]], "beltNW");
+  addPoly("Timber Trail", 1, [19, 70], [[19.5, 78], [23, 90], [29, 103], [37, 116], [46, 131], [55, 145], [60.5, 151]], "belt152");
+  addPoly("Airfield Way", 2, "beltE47", [[205, 47], [220, 47]], "airE");
+  addPoly("Airfield Road", 1, [218, 96], [[225, 95], [233, 89], [238.5, 80], [240, 69], [237.5, 59], [233, 51.5]], "airE");
+  addPoly("Mesa Road", 1, "beltE104", [[201, 104], [208, 104]], "mesaJ");
+  addPoly("Mesa Road", 1, [213, 102], [], "mesaJ");
+  addPoly("Mesa Road", 1, "mesaJ", [[220, 104], [226, 104.2], [233, 108], [239.5, 115]], "mesaFar");
+  addPoly("Mesa Road", 1, "mesaFar", [[247, 133], [246, 145], [238, 155], [224, 161.5], [210, 160], [201.5, 155]], "beltE152");
+  // spatial index of segments by block
+  const polyIndex = new Map();
+  for (const p of polys) {
+    let cum = 0;
+    for (let k = 1; k < p.pts.length; k++) {
+      const q0 = p.pts[k - 1], q1 = p.pts[k], len = Math.hypot(q1.x - q0.x, q1.y - q0.y);
+      const sg = { p, k, x1: q0.x, y1: q0.y, x2: q1.x, y2: q1.y, hw: HW[p.cls], cls: p.cls, cum };
+      cum += len;
+      const m = HW[p.cls] + 40;
+      for (let j = Math.floor((Math.min(q0.y, q1.y) - m) / B); j <= Math.floor((Math.max(q0.y, q1.y) + m) / B); j++)
+        for (let i = Math.floor((Math.min(q0.x, q1.x) - m) / B); i <= Math.floor((Math.max(q0.x, q1.x) + m) / B); i++) {
+          const key = i + "," + j;
+          if (!polyIndex.has(key)) polyIndex.set(key, []);
+          polyIndex.get(key).push(sg);
+        }
+    }
+  }
+  const segsAt = (i, j) => polyIndex.get(i + "," + j) || [];
+  function segDist(sg, x, y) {
+    const dx = sg.x2 - sg.x1, dy = sg.y2 - sg.y1, l2 = dx * dx + dy * dy || 1;
+    const t = clamp(((x - sg.x1) * dx + (y - sg.y1) * dy) / l2, 0, 1);
+    return { d: Math.hypot(x - sg.x1 - dx * t, y - sg.y1 - dy * t), t };
+  }
+  function polyAt(x, y, m = 0) {
+    let best = 0, name = null;
+    for (const sg of segsAt(Math.floor(x / B), Math.floor(y / B))) if (sg.cls > best && segDist(sg, x, y).d < sg.hw + m) { best = sg.cls; name = sg.p.name; }
+    return best;
+  }
+  function polyName(x, y, m = 0) {
+    for (const sg of segsAt(Math.floor(x / B), Math.floor(y / B))) if (segDist(sg, x, y).d < sg.hw + m) return sg.p.name;
+    return null;
+  }
+  function nearestPoly(x, y, maxD = 600) {
+    let best = null;
+    const r = Math.ceil(maxD / B);
+    for (let j = Math.floor(y / B) - r; j <= Math.floor(y / B) + r; j++) for (let i = Math.floor(x / B) - r; i <= Math.floor(x / B) + r; i++)
+      for (const sg of segsAt(i, j)) {
+        const { d, t } = segDist(sg, x, y);
+        if (d < maxD && (!best || d < best.d)) best = { d, p: sg.p, k: sg.k, x: sg.x1 + (sg.x2 - sg.x1) * t, y: sg.y1 + (sg.y2 - sg.y1) * t };
+      }
+    return best;
+  }
+  const laneCache = new Map();
+  function polyLane(p, fwd, lane) { // lane centre points, travelling a→b if fwd, offset to the driver's right
+    const key = p.id + (fwd ? "f" : "r") + lane;
+    let out = laneCache.get(key);
+    if (out) return out;
+    const pts = fwd ? p.pts : p.pts.slice().reverse(), o = laneOffset(p.cls, lane);
+    out = pts.map((q, k) => {
+      const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      return { x: q.x - (b.y - a.y) / l * o, y: q.y + (b.x - a.x) / l * o };
+    });
+    laneCache.set(key, out);
+    return out;
+  }
+
+  // edge from node (i,j) in direction d (0 E, 1 S, 2 W, 3 N): grid streets only
   const edge = (i, j, d) => d === 0 ? hroad(i, j) : d === 1 ? vroad(i, j) : d === 2 ? hroad(i - 1, j) : vroad(i, j - 1);
-  const nodeClass = (i, j) => Math.max(hroad(i, j), hroad(i - 1, j), vroad(i, j), vroad(i, j - 1));
+  // a curved road leaving grid node (i,j) in direction d
+  const attach = (i, j, d) => attachMap.get(i + "," + j + "," + d) || null;
+  // any road (grid or curved) leaving (i,j) in direction d → its class
+  const link = (i, j, d) => edge(i, j, d) || (attach(i, j, d) ? attach(i, j, d).p.cls : 0);
+  const nodeClass = (i, j) => Math.max(link(i, j, 0), link(i, j, 1), link(i, j, 2), link(i, j, 3));
   const nodeHW = (i, j) => HW[nodeClass(i, j)];
-  const branches = (i, j) => (edge(i, j, 0) ? 1 : 0) + (edge(i, j, 1) ? 1 : 0) + (edge(i, j, 2) ? 1 : 0) + (edge(i, j, 3) ? 1 : 0);
-  const crossHW = (i, j, d) => HW[Math.max(edge(i, j, (d + 1) % 4), edge(i, j, (d + 3) % 4))] || 0;
+  const branches = (i, j) => (link(i, j, 0) ? 1 : 0) + (link(i, j, 1) ? 1 : 0) + (link(i, j, 2) ? 1 : 0) + (link(i, j, 3) ? 1 : 0);
+  const crossHW = (i, j, d) => HW[Math.max(link(i, j, (d + 1) % 4), link(i, j, (d + 3) % 4))] || 0;
   function roadAt(x, y, m = 0) {
     const i = Math.round(x / B), j = Math.floor(y / B);
     let c = vroad(i, j);
@@ -232,7 +385,7 @@ const World = (() => {
     if (c && Math.abs(y - jj * B) < HW[c] + m) return c;
     const h = nodeHW(i, jj);
     if (h && Math.abs(x - i * B) < h + m && Math.abs(y - jj * B) < h + m) return 1;
-    return 0;
+    return polyAt(x, y, m);
   }
   function sidewalkAt(x, y) {
     if (!urban(region(Math.floor(x / B), Math.floor(y / B)))) return false;
@@ -248,7 +401,7 @@ const World = (() => {
     if (r === "desert") return "sand";
     return "grass";
   }
-  const laneOffset = (c, lane) => c === 2 ? (lane ? 34 : 12) : 15;
+  function laneOffset(c, lane) { return c === 3 ? (lane ? 38 : 14) : c === 2 ? (lane ? 34 : 12) : 15; }
 
   // ---------------------------------------------------------------- names
   const AVE_V = ["Westgate Blvd", "Alder Ave", "Birch Ave", "Cedar Ave", "Dune Ave", "Elm Ave", "Fig Ave", "Grove Ave", "Holly Ave", "Iris Ave", "Juniper Ave", "Kingsway", "Laurel Ave", "Mesa Ave", "Navy Ave", "Eastgate Blvd"];
@@ -256,6 +409,8 @@ const World = (() => {
   const ST_V = ["Ashby", "Bowery", "Carver", "Delmar", "Ellis", "Fulton", "Garnet", "Hayes", "Irving", "Jasper", "Kearny", "Larkin", "Mason", "Noriega", "Ortega", "Pacheco", "Quintara", "Rivera", "Steiner", "Taraval", "Ulloa", "Vicente", "Wawona", "Yorba"];
   const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
   function streetName(x, y) {
+    const pn = polyName(x, y, SIDEWALK);
+    if (pn && !vroad(Math.round(x / B), Math.floor(y / B)) && !hroad(Math.floor(x / B), Math.round(y / B))) return pn;
     const i = Math.round(x / B), j = Math.round(y / B), fi = Math.floor(x / B), fj = Math.floor(y / B);
     const dv = Math.abs(x - i * B), dh = Math.abs(y - j * B);
     const vc = vroad(i, fj), hc = hroad(fi, j);
@@ -310,11 +465,17 @@ const World = (() => {
     const p = { x: i * B + sx * h, y: j * B + sy * h };
     return water(p.x, p.y) ? null : p;
   }
+  function spotPoly(k) { // beside a curved road
+    const p = polys[Math.floor(hash(k, 17, 3) * polys.length)], q = p.pts[Math.floor(hash(k, 19, 5) * p.pts.length)];
+    const a = hash(k, 23, 7) * Math.PI * 2, d = HW[p.cls] + 24;
+    const pt = { x: q.x + Math.cos(a) * d, y: q.y + Math.sin(a) * d };
+    return water(pt.x, pt.y) || polyAt(pt.x, pt.y, 6) ? null : pt;
+  }
   const packages = [];
-  for (let k = 0; packages.length < 50 && k < 3000; k++) {
+  for (let k = 0; packages.length < 50 && k < 12000; k++) {
     const i = 2 + Math.floor(hash(k, 3, 11) * (cols - 4)), j = 2 + Math.floor(hash(k, 5, 13) * (rows - 4));
-    const p = spotNear(i, j, k * 3);
-    if (!p || packages.some(q => Math.abs(q.x - p.x) + Math.abs(q.y - p.y) < 30 * B)) continue;
+    const p = k % 2 ? spotPoly(k) : spotNear(i, j, k * 3);
+    if (!p || packages.some(q => Math.abs(q.x - p.x) + Math.abs(q.y - p.y) < 24 * B)) continue;
     packages.push({ id: "pkg" + packages.length, ...p });
   }
   const PICKUP_KINDS = ["health", "armor", "pistol", "smg", "shotgun", "health", "cash", "rifle", "grenade", "armor"];
@@ -323,7 +484,7 @@ const World = (() => {
     const i = 2 + Math.floor(hash(k, 7, 21) * (cols - 4)), j = 2 + Math.floor(hash(k, 9, 23) * (rows - 4));
     const r = region(i, j), urb = urban(r);
     if (!urb && hash(k, 1, 5) > .3) continue;
-    const p = spotNear(i, j, k * 5 + 1);
+    const p = urb ? spotNear(i, j, k * 5 + 1) : spotPoly(k * 7 + 2);
     if (!p || pickups.some(q => Math.abs(q.x - p.x) + Math.abs(q.y - p.y) < 6 * B)) continue;
     pickups.push({ id: "pu" + pickups.length, kind: pick(PICKUP_KINDS, hash(k, 2, 9)), ...p });
   }
@@ -331,42 +492,55 @@ const World = (() => {
   // ---------------------------------------------------------------- lots
   const PR = { pine: 7, oak: 8, palm: 4, bush: 0, cactus: 4, rock: 8, lamp: 2, bench: 0, hydrant: 2, bin: 3, umbrella: 0, towel: 0, planter: 6, fountain: 26, chimney: 9, pump: 4, plane: 34, tower: 0, wheel: 40, crane: 0, net: 0, stump: 3, log: 5, tent: 9 };
   const lotCache = new Map();
-  function lotOrigin(i, j) {
+  function lotOrigin(i, j) { // → [ox, oy, width, height] in blocks
     if (inRect(CITY, i, j)) {
-      const cx = (i - CITY.x0) >> 1, cy = (j - CITY.y0) >> 1;
-      if (merged(cx, cy)) return [CITY.x0 + 2 * cx, CITY.y0 + 2 * cy, 2];
+      const cx = (i - CITY.x0) >> 1, cy = (j - CITY.y0) >> 1, t = cellType(cx, cy);
+      const x0 = CITY.x0 + 2 * cx, y0 = CITY.y0 + 2 * cy, a = i - x0, b = j - y0;
+      if (t === 1) return [x0, y0, 2, 2];
+      if (t === 2) return [x0, j, 2, 1];
+      if (t === 3) return [i, y0, 1, 2];
+      if (t === 4 && b === 0) return [x0, y0, 2, 1];
+      if (t === 5 && a === 0) return [x0, y0, 1, 2];
     }
-    return [i, j, 1];
+    return [i, j, 1, 1];
   }
   function lot(i, j) {
     i = clamp(i, 0, cols - 1);
     j = clamp(j, 0, rows - 1);
-    const [ox, oy, s] = lotOrigin(i, j), key = ox + "," + oy;
+    const [ox, oy, sw, sh] = lotOrigin(i, j), key = ox + "," + oy;
     let L = lotCache.get(key);
     if (L) return L;
-    L = makeLot(ox, oy, s, key);
+    L = makeLot(ox, oy, sw, sh, key);
     if (lotCache.size > 3000) lotCache.delete(lotCache.keys().next().value);
     lotCache.set(key, L);
     return L;
   }
   const CARPOOL = ["pico", "meridian", "meridian", "mesa", "comet", "stallion", "rancher", "boxvan", "pico", "meridian"];
   const PAINT = ["#db7053", "#69aaa2", "#edc668", "#7495ac", "#e5d9ba", "#ab6471", "#4c5a63", "#b9c2c4", "#3f6b4f", "#d9a05b", "#2f3b52", "#e8e4dc"];
-  function makeLot(ox, oy, s, key) {
-    const L = { key, i: ox, j: oy, s, x: ox * B, y: oy * B, size: s * B, region: region(ox, oy), type: "wild", district: null, venue: venueBlock.get(key) || null, buildings: [], props: [], ground: [], parked: [], ramps: [] };
+  function makeLot(ox, oy, sw, sh, key) {
+    const s = sw === 2 && sh === 2 ? 2 : 1;
+    const L = { key, i: ox, j: oy, s, sw, sh, x: ox * B, y: oy * B, w: sw * B, h: sh * B, region: region(ox, oy), type: "wild", district: null, venue: venueBlock.get(key) || null, buildings: [], props: [], ground: [], parked: [], ramps: [] };
     let seed = 0;
     const r = () => hash(ox, oy, 1000 + seed++);
     const urb = urban(L.region);
     const edgeHW = side => {
       let c = 0;
-      for (let k = 0; k < s; k++) c = Math.max(c, side === "n" ? hroad(ox + k, oy) : side === "s" ? hroad(ox + k, oy + s) : side === "w" ? vroad(ox, oy + k) : vroad(ox + s, oy + k));
+      const n = side === "n" || side === "s" ? sw : sh;
+      for (let k = 0; k < n; k++) c = Math.max(c, side === "n" ? hroad(ox + k, oy) : side === "s" ? hroad(ox + k, oy + sh) : side === "w" ? vroad(ox, oy + k) : vroad(ox + sw, oy + k));
+      if (!c) for (let k = 1; k < 4 * n; k++) { // curved roads running along this edge
+        const t = k / 4 * B;
+        const [ex, ey] = side === "n" ? [L.x + t, L.y] : side === "s" ? [L.x + t, L.y + sh * B] : side === "w" ? [L.x, L.y + t] : [L.x + sw * B, L.y + t];
+        c = Math.max(c, polyAt(ex, ey, 2));
+      }
       return c ? HW[c] + (urb ? SIDEWALK : 8) : (urb ? 10 : 2);
     };
     const iN = edgeHW("n"), iS = edgeHW("s"), iW = edgeHW("w"), iE = edgeHW("e");
-    const inn = { x: L.x + iW, y: L.y + iN, w: s * B - iW - iE, h: s * B - iN - iS };
+    const inn = { x: L.x + iW, y: L.y + iN, w: sw * B - iW - iE, h: sh * B - iN - iS };
     L.inn = inn;
     const dry = (x, y, w, h) => !water(x, y) && !water(x + w, y) && !water(x, y + h) && !water(x + w, y + h) && !water(x + w / 2, y + h / 2);
     const bld = (x, y, w, h, style, o = {}) => {
       if (w < 8 || h < 8 || !dry(x - 4, y - 4, w + 8, h + 8)) return null;
+      for (let a = 0; a <= 4; a++) for (let b2 = 0; b2 <= 4; b2++) if (polyAt(x + w * a / 4, y + h * b2 / 4, 10)) return null;
       const b = { x, y, w, h, style, floors: 1, solid: true, ...o };
       L.buildings.push(b);
       return b;
@@ -393,7 +567,7 @@ const World = (() => {
     };
     const lamps = () => {
       if (!urb) return;
-      for (const [x, y] of [[L.x + iW - 9, L.y + iN - 9], [L.x + s * B - iE + 9, L.y + s * B - iS + 9]]) prop(x, y, "lamp");
+      for (const [x, y] of [[L.x + iW - 9, L.y + iN - 9], [L.x + sw * B - iE + 9, L.y + sh * B - iS + 9]]) prop(x, y, "lamp");
     };
     const notOnBuilding = p => !L.buildings.some(b => p.x > b.x - 6 && p.x < b.x + b.w + 6 && p.y > b.y - 6 && p.y < b.y + b.h + 6);
     const cleanProps = () => { L.props = L.props.filter(notOnBuilding); };
@@ -787,7 +961,7 @@ const World = (() => {
   // ---------------------------------------------------------------- places: markers
   for (const v of places) {
     if (v.noLot) { v.x = v.mx; v.y = v.my; continue; }
-    const sy = (v.j + v.span) * B, c = hroad(v.i, v.j + v.span) || hroad(v.i + v.span - 1, v.j + v.span);
+    const sy = (v.j + v.span) * B, c = hroad(v.i, v.j + v.span) || hroad(v.i + v.span - 1, v.j + v.span) || polyAt((v.i + v.span / 2) * B, sy, 4);
     v.x = (v.i + v.span / 2) * B;
     v.y = sy - (c ? HW[c] + SIDEWALK : 10) - 20;
   }
@@ -842,18 +1016,40 @@ const World = (() => {
   }
 
   // ---------------------------------------------------------------- A* routing on the road graph
+  // Graph nodes: grid nodes (index j*NW+i) and free junctions (index NN+k). Edges: grid streets
+  // and curved roads. State = node*4 + arrival axis, so turns can be penalised.
   const NW = cols + 1, NN = NW * (rows + 1);
-  const gS = new Float32Array(NN * 4), came = new Int32Array(NN * 4), stamp = new Uint32Array(NN * 4);
+  const freeNodes = [...pnodes.values()].filter(n => !n.grid);
+  freeNodes.forEach((n, k) => { n.idx = NN + k; });
+  for (const n of pnodes.values()) if (n.grid) n.idx = n.grid[1] * NW + n.grid[0];
+  const TOTAL = NN + freeNodes.length;
+  const gS = new Float32Array(TOTAL * 4), came = new Int32Array(TOTAL * 4), how = new Int32Array(TOTAL * 4), stamp = new Uint32Array(TOTAL * 4);
   let gen = 0;
+  const nodeOf = idx => idx >= NN ? freeNodes[idx - NN] : null;
+  const posOf = idx => idx >= NN ? freeNodes[idx - NN] : { x: (idx % NW) * B, y: ((idx / NW) | 0) * B };
+  const keyIdx = k => { if (Array.isArray(k)) return k[1] * NW + k[0]; const n = pnodes.get(k); return n ? n.idx : -1; };
+  function polyExits(idx) { // curved roads leaving this node → [{p, fwd, to, dOut, dIn}]
+    let list;
+    if (idx < NN) { const i = idx % NW, j = (idx / NW) | 0; list = []; for (let d = 0; d < 4; d++) { const a = attach(i, j, d); if (a) list.push(a); } }
+    else list = nodeOf(idx).adj;
+    return list.map(({ p, fwd }) => {
+      const pts = p.pts, n = pts.length, far = pnodes.get(fwd ? p.b : p.a);
+      const s0 = fwd ? pts[0] : pts[n - 1], s1 = fwd ? pts[Math.min(2, n - 1)] : pts[Math.max(0, n - 3)];
+      const e1 = fwd ? pts[Math.max(0, n - 3)] : pts[Math.min(2, n - 1)], e0 = fwd ? pts[n - 1] : pts[0];
+      return { p, fwd, to: far.idx, dOut: axisDir(s1.x - s0.x, s1.y - s0.y), dIn: axisDir(e0.x - e1.x, e0.y - e1.y) };
+    });
+  }
+  // returns [{x, y, node?}] along road centre lines, or null
   function findPath(a, b, maxIter = 200000) {
-    if (!a || !b) return null;
+    const s = keyIdx(a), goal = keyIdx(b);
+    if (s < 0 || goal < 0) return null;
     gen++;
-    const goal = b[1] * NW + b[0];
+    const gp = posOf(goal);
     const hf = [], hi = [];
     const push = (f, idx) => {
       let k = hf.length;
       hf.push(f); hi.push(idx);
-      while (k > 0) { const p = (k - 1) >> 1; if (hf[p] <= f) break; hf[k] = hf[p]; hi[k] = hi[p]; k = p; }
+      while (k > 0) { const q = (k - 1) >> 1; if (hf[q] <= f) break; hf[k] = hf[q]; hi[k] = hi[q]; k = q; }
       hf[k] = f; hi[k] = idx;
     };
     const pop = () => {
@@ -871,50 +1067,83 @@ const World = (() => {
       }
       return top;
     };
-    const heur = (i, j) => (Math.abs(i - b[0]) + Math.abs(j - b[1])) * .8;
-    const s = a[1] * NW + a[0];
-    for (let d = 0; d < 4; d++) { const idx = s * 4 + d; gS[idx] = 0; came[idx] = -1; stamp[idx] = gen; push(heur(a[0], a[1]), idx); }
+    const heur = idx => { const q = posOf(idx); return (Math.abs(q.x - gp.x) + Math.abs(q.y - gp.y)) / B * .55; };
+    for (let d = 0; d < 4; d++) { const st = s * 4 + d; gS[st] = 0; came[st] = -1; how[st] = -1; stamp[st] = gen; push(heur(s), st); }
     let it = 0;
+    const relax = (st, g, node, d, nd, nIdx, dIn, cost, viaPoly) => {
+      const ns = nIdx * 4 + dIn, c = g + cost + (came[st] >= 0 && nd !== d ? 2.2 : 0);
+      if (stamp[ns] !== gen || c < gS[ns]) { stamp[ns] = gen; gS[ns] = c; came[ns] = st; how[ns] = viaPoly; push(c + heur(nIdx), ns); }
+    };
     while (hf.length && it++ < maxIter) {
-      const idx = pop(), node = idx >> 2, d = idx & 3, g = gS[idx];
+      const st = pop(), node = st >> 2, d = st & 3, g = gS[st];
       if (node === goal) {
+        const chain = [];
+        for (let k = st; k >= 0; k = came[k]) chain.push(k);
+        chain.reverse();
         const out = [];
-        for (let k = idx; k >= 0; k = came[k]) { const n = k >> 2; out.push([n % NW, (n / NW) | 0]); }
-        out.reverse();
-        return out.filter((p, k) => !k || p[0] !== out[k - 1][0] || p[1] !== out[k - 1][1]);
+        chain.forEach((k, n) => {
+          const idx = k >> 2, h = how[k];
+          if (h >= 0) { const p = polys[h >> 1], fwd = (h & 1) === 1, pts = fwd ? p.pts : p.pts.slice().reverse(); for (let m = 1; m < pts.length - 1; m++) out.push({ x: pts[m].x, y: pts[m].y }); }
+          const q = posOf(idx);
+          out.push({ x: q.x, y: q.y, node: idx });
+        });
+        return out;
       }
-      const i = node % NW, j = (node / NW) | 0;
-      for (let nd = 0; nd < 4; nd++) {
-        if (came[idx] >= 0 && nd === (d + 2) % 4) continue;
-        const c = edge(i, j, nd);
-        if (!c) continue;
-        const ni = i + DX[nd], nj = j + DY[nd], nidx = (nj * NW + ni) * 4 + nd;
-        const cost = g + (c === 2 ? .8 : 1) + (came[idx] >= 0 && nd !== d ? 2.2 : 0);
-        if (stamp[nidx] !== gen || cost < gS[nidx]) {
-          stamp[nidx] = gen; gS[nidx] = cost; came[nidx] = idx;
-          push(cost + heur(ni, nj), nidx);
+      if (node < NN) {
+        const i = node % NW, j = (node / NW) | 0;
+        for (let nd = 0; nd < 4; nd++) {
+          if (came[st] >= 0 && how[st] < 0 && nd === (d + 2) % 4) continue;
+          const c = edge(i, j, nd);
+          if (!c) continue;
+          relax(st, g, node, d, nd, (j + DY[nd]) * NW + i + DX[nd], nd, c === 2 ? .8 : 1, -1);
         }
       }
+      for (const ex of polyExits(node)) {
+        if (came[st] >= 0 && ex.dOut === (d + 2) % 4 && how[st] >= 0 && polys[how[st] >> 1] === ex.p) continue;
+        relax(st, g, node, d, ex.dOut, ex.to, ex.dIn, ex.p.len / B * (ex.p.cls === 3 ? .5 : ex.p.cls === 2 ? .75 : .9), ex.p.id * 2 + (ex.fwd ? 1 : 0));
+      }
+    }
+    return null;
+  }
+  // the nearest graph node of any kind → grid [i, j] or junction key
+  function nearestAny(x, y) {
+    const g = nearestNode(x, y, 3);
+    let best = g, bd = g ? Math.hypot(g[0] * B - x, g[1] * B - y) : Infinity;
+    for (const n of freeNodes) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; best = n.key; } }
+    return best;
+  }
+  // a drivable lane spot near (x, y): {x, y, a}
+  function roadSpot(x, y) {
+    const n = nearestNode(x, y, 3), pp = nearestPoly(x, y, 900);
+    if (n && (!pp || Math.hypot(n[0] * B - x, n[1] * B - y) < pp.d + 200)) {
+      for (let d = 0; d < 4; d++) { const c = edge(n[0], n[1], d); if (c) { const o = laneOffset(c, 0); return { x: n[0] * B + DX[d] * 70 - DY[d] * o, y: n[1] * B + DY[d] * 70 + DX[d] * o, a: Math.atan2(DY[d], DX[d]) }; } }
+    }
+    if (pp) {
+      const q = polyLane(pp.p, true, 0), k = Math.min(q.length - 2, pp.k);
+      return { x: q[k].x, y: q[k].y, a: Math.atan2(q[k + 1].y - q[k].y, q[k + 1].x - q[k].x) };
     }
     return null;
   }
 
   // ---------------------------------------------------------------- races
+  // via: grid nodes [i, j] or junction names; the route between them is solved on the road graph
   const races = [
     { id: "strip", name: "Palm Strip Sprint", kind: "City circuit", via: [[106, 128], [126, 128], [126, 112], [102, 112], [102, 128], [106, 128]], laps: 1, prize: 1200, model: "comet" },
     { id: "downtown", name: "Downtown Circuit", kind: "2-lap circuit", via: [[118, 88], [142, 88], [142, 104], [118, 104], [118, 88]], laps: 2, prize: 2200, model: "velo" },
     { id: "riverrun", name: "River Run", kind: "Bridge circuit", via: [[134, 96], [174, 96], [174, 120], [134, 120], [134, 96]], laps: 1, prize: 1800, model: "stallion" },
     { id: "ocean", name: "Ocean Drive Dash", kind: "Coastal sprint", via: [[78, 168], [182, 168]], laps: 1, prize: 1500, model: "comet" },
     { id: "terrace", name: "Terrace Loop", kind: "Hill circuit", via: [[86, 48], [118, 48], [118, 64], [86, 64], [86, 48]], laps: 1, prize: 1300, model: "stallion" },
-    { id: "pines", name: "Pinewood Run", kind: "Forest rally", via: [[54, 56], [22, 56], [22, 72], [38, 72], [38, 40], [54, 40], [54, 56]], laps: 1, prize: 2000, model: "mesa" },
-    { id: "dunes", name: "Redrock Rally", kind: "Desert rally", via: [[214, 72], [246, 72], [246, 104], [214, 104], [214, 72]], laps: 1, prize: 2200, model: "rancher" },
+    { id: "beltway", name: "Beltway Blast", kind: "Expressway sprint", via: [[86, 40], "beltN86", "beltN166", "beltE152", [190, 152]], laps: 1, prize: 2600, model: "velo" },
+    { id: "pines", name: "Pinewood Run", kind: "Forest rally", via: [[19, 62], [19, 60], "beltNW", "belt88", [24, 66], [19, 66], [19, 62]], laps: 1, prize: 2400, model: "mesa" },
+    { id: "dunes", name: "Redrock Rally", kind: "Desert rally", via: [[213, 100], [213, 102], "mesaJ", "mesaFar", "beltE152", "beltE104", "mesaJ", [213, 102], [213, 100]], laps: 1, prize: 2400, model: "rancher" },
     { id: "drag", name: "Airfield Drag", kind: "Drag race", points: [[201 * B, 50 * B], [228.5 * B, 50 * B]], laps: 1, prize: 900, model: "phantom" },
-    { id: "tour", name: "Sundown Grand Tour", kind: "Cross-county", via: [[102, 40], [102, 8], [38, 8], [38, 72], [102, 72], [102, 40]], laps: 1, prize: 5000, model: "velo" }
+    { id: "tour", name: "Sundown Grand Tour", kind: "Cross-county", via: [[118, 44], [118, 40], "beltN118", "beltNW", [19, 60], [19, 66], [24, 66], "belt88", [70, 88], [118, 88], [118, 44]], laps: 1, prize: 5000, model: "velo" }
   ];
   const raceCache = new Map();
   function raceRoute(rc) {
     if (raceCache.has(rc.id)) return raceCache.get(rc.id);
-    let nodes = [], points, cps = [];
+    let points = [];
+    const cps = [];
     if (rc.points) {
       points = rc.points.map(([x, y]) => ({ x, y }));
       const [a, b] = points, n = 6;
@@ -923,35 +1152,31 @@ const World = (() => {
       for (let k = 0; k + 1 < rc.via.length; k++) {
         const seg = findPath(rc.via[k], rc.via[k + 1]);
         if (!seg) return null;
-        nodes = nodes.concat(nodes.length ? seg.slice(1) : seg);
+        points = points.concat(points.length ? seg.slice(1) : seg);
       }
-      points = nodes.map(([i, j]) => ({ x: i * B, y: j * B }));
-      let last = 0;
-      for (let k = 1; k < nodes.length; k++) {
-        const p = nodes[k - 1], c = nodes[k], n = nodes[k + 1];
-        const turn = n && (Math.sign(c[0] - p[0]) !== Math.sign(n[0] - c[0]) || Math.sign(c[1] - p[1]) !== Math.sign(n[1] - c[1]));
-        if (turn || k === nodes.length - 1 || k - last >= 5) { cps.push(points[k]); last = k; }
+      // checkpoints: at corners, and at least every ~1600 units, never closer than 420
+      let since = 0, lastCp = 0;
+      for (let k = 1; k < points.length; k++) {
+        since += Math.hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y);
+        const p0 = points[k - 1], p1 = points[k], p2 = points[k + 1];
+        let turn = 0;
+        if (p2) { const a1 = Math.atan2(p1.y - p0.y, p1.x - p0.x), a2 = Math.atan2(p2.y - p1.y, p2.x - p1.x); turn = Math.abs(Math.atan2(Math.sin(a2 - a1), Math.cos(a2 - a1))); }
+        const last = k === points.length - 1;
+        if (last || (since > 420 && (turn > .6 || since > 1600))) { cps.push({ x: p1.x, y: p1.y }); since = 0; lastCp = k; }
       }
     }
     const lapCps = [];
     for (let l = 0; l < rc.laps; l++) lapCps.push(...cps.map(c => ({ ...c, lap: l })));
     const a0 = Math.atan2(points[1].y - points[0].y, points[1].x - points[0].x);
-    const start = rc.points ? { x: points[0].x - 30, y: points[0].y, a: a0 } : { x: points[0].x + Math.cos(a0) * 130, y: points[0].y + Math.sin(a0) * 130, a: a0 };
+    const start = rc.points ? { x: points[0].x - 30, y: points[0].y, a: a0 } : { x: points[0].x + Math.cos(a0) * 70, y: points[0].y + Math.sin(a0) * 70, a: a0 };
     let len = 0;
     for (let k = 1; k < points.length; k++) len += Math.hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y);
-    const out = { nodes, points, checkpoints: lapCps, start, length: len * rc.laps, loop: !rc.points && rc.via[0][0] === rc.via[rc.via.length - 1][0] && rc.via[0][1] === rc.via[rc.via.length - 1][1] };
+    const first = rc.via ? rc.via[0] : null, lastV = rc.via ? rc.via[rc.via.length - 1] : null;
+    const out = { points, checkpoints: lapCps, start, length: len * rc.laps, loop: !!first && String(first) === String(lastV) };
     raceCache.set(rc.id, out);
     return out;
   }
-  // race circle positions (start points) without solving the whole route
-  for (const rc of races) {
-    if (rc.points) { rc.x = rc.points[0][0] - 30; rc.y = rc.points[0][1]; }
-    else {
-      const [i, j] = rc.via[0], [i2, j2] = rc.via[1];
-      const a = Math.atan2(Math.sign(j2 - j), Math.sign(i2 - i));
-      rc.x = i * B + Math.cos(a) * 130; rc.y = j * B + Math.sin(a) * 130;
-    }
-  }
+  for (const rc of races) { const r = raceRoute(rc); rc.x = r.start.x; rc.y = r.start.y; }
 
   return {
     B, cols, rows, width, height, HW, SIDEWALK, DX, DY, CITY, TOWNS, AIRPORT, LAKE, PIERS, STUNTS,
@@ -959,7 +1184,8 @@ const World = (() => {
     water, ocean, inRiver, inLake, onPier, riverX, coastY,
     vroad, hroad, bridge, edge, nodeClass, nodeHW, branches, crossHW, roadAt, sidewalkAt, surface, laneOffset,
     places, byId, races, raceRoute, packages, pickups,
-    lot, blocked, wallAt, eachNear, eachLotNear, nearestNode, findPath, merged
+    lot, blocked, wallAt, eachNear, eachLotNear, nearestNode, findPath, merged, cellType,
+    polys, pnodes, attach, link, polyAt, polyName, nearestPoly, polyLane, segsAt, nearestAny, roadSpot, gkey
   };
 })();
 if (typeof module !== "undefined") module.exports = World;

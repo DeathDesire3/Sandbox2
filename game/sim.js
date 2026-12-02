@@ -916,10 +916,8 @@ const Game = (() => {
     const tx = v.x, ty = v.y;
     let car = p.car;
     if (car) {
-      const spot = W.nearestNode(tx, ty, 3);
-      let cx = tx, cy = ty + 40;
-      if (spot) { const cl = W.edge(spot[0], spot[1], 0) || W.edge(spot[0], spot[1], 2); cx = spot[0] * B + (cl ? 60 : 0); cy = spot[1] * B + (cl ? W.laneOffset(cl, 0) : 60); }
-      if (!W.blocked(cx, cy, 10)) { car.x = cx; car.y = cy; car.vx = car.vy = 0; car.a = 0; p.x = cx; p.y = cy; }
+      const spot = W.roadSpot(tx, ty);
+      if (spot && !W.blocked(spot.x, spot.y, 10)) { car.x = spot.x; car.y = spot.y; car.vx = car.vy = 0; car.a = spot.a; p.x = spot.x; p.y = spot.y; }
       else { exitCarQuiet(); p.x = tx; p.y = ty; }
     } else { p.x = tx; p.y = ty + 6; }
     E.clearAround(p.x, p.y, 3000, q => q === S.lastCar || !!q.gid);
@@ -948,10 +946,29 @@ const Game = (() => {
       if (k0 > 1 && best < 200) S.gps.splice(1, k0 - 1);
     }
     if (!S.gps || S.gpsTarget !== tkey || (off && S.elapsed - S.gpsT > 2.5)) {
-      const a = W.nearestNode(b.x, b.y, 3), z = W.nearestNode(tgt.x, tgt.y, 4);
       S.gpsT = S.elapsed; S.gpsTarget = tkey;
-      const path = a && z ? W.findPath(a, z, 80000) : null;
-      S.gps = path ? [{ x: b.x, y: b.y }, ...path.map(([i, j]) => ({ x: i * B, y: j * B })), { x: tgt.x, y: tgt.y }] : [{ x: b.x, y: b.y }, { x: tgt.x, y: tgt.y }];
+      const z = W.nearestAny(tgt.x, tgt.y);
+      let path = null;
+      const on = W.nearestPoly(b.x, b.y, 90), grid = W.nearestNode(b.x, b.y, 1);
+      if (on && !(grid && hyp(grid[0] * B - b.x, grid[1] * B - b.y) < on.d + 60)) {
+        // on an expressway or country road: try both directions along it
+        let best = null;
+        for (const fwd of [true, false]) {
+          const p0 = on.p, pts = fwd ? p0.pts.slice(on.k) : p0.pts.slice(0, on.k).reverse();
+          const endKey = fwd ? p0.b : p0.a, end = W.pnodes.get(endKey);
+          const rest = W.findPath(end.grid || endKey, z, 80000);
+          if (!rest) continue;
+          let len = 0;
+          const all = [...pts, ...rest];
+          for (let k = 1; k < all.length; k++) len += hyp(all[k].x - all[k - 1].x, all[k].y - all[k - 1].y);
+          if (!best || len < best.len) best = { len, all };
+        }
+        path = best && best.all;
+      } else {
+        const a = W.nearestAny(b.x, b.y);
+        path = a && z ? W.findPath(a, z, 80000) : null;
+      }
+      S.gps = path ? [{ x: b.x, y: b.y }, ...path.map(q => ({ x: q.x, y: q.y })), { x: tgt.x, y: tgt.y }] : [{ x: b.x, y: b.y }, { x: tgt.x, y: tgt.y }];
     }
     S.gps[0] = { x: b.x, y: b.y };
     return { target: tgt, path: S.gps };

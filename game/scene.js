@@ -60,6 +60,12 @@ const Scene = (() => {
     const seg = (cl, v, x, y) => { const w = Math.max(1.4, W.HW[cl] * 2 * k * .9); if (v) m.fillRect(x - w / 2, y, w, S); else m.fillRect(x, y - w / 2, S, w); };
     for (const [ii, x] of [[i, 0], [i + 1, S]]) { const cl = W.vroad(ii, j); if (cl) seg(cl, true, x, 0); }
     for (const [jj, y] of [[j, 0], [j + 1, S]]) { const cl = W.hroad(i, jj); if (cl) seg(cl, false, 0, y); }
+    const segs = W.segsAt(i, j);
+    if (segs.length) {
+      m.save(); m.translate(-i * B * k, -j * B * k); m.lineCap = "round";
+      for (const sg of segs) { m.strokeStyle = sg.cls === 3 ? "#f2c27a" : "#e3dbc0"; m.lineWidth = Math.max(1.6, sg.hw * 2 * k * .9); m.beginPath(); m.moveTo(sg.x1 * k, sg.y1 * k); m.lineTo(sg.x2 * k, sg.y2 * k); m.stroke(); }
+      m.restore();
+    }
     if (reg === "airport") { m.fillStyle = "#5d5f60"; const ry = 50 * B - j * B; if (Math.abs(ry - 16 / k) < 400) m.fillRect(0, (50 * B - 66 - j * B) * k, S, 132 * k); }
     minis.set(key, cv);
     if (minis.size > 1600) minis.delete(minis.keys().next().value);
@@ -83,6 +89,12 @@ const Scene = (() => {
         if (v && (pass === 2) === (v === 2 || !urb)) m.fillRect(i * s - wid(v) / 2, j * s, wid(v), s);
         if (h && (pass === 2) === (h === 2 || !urb)) m.fillRect(i * s, j * s - wid(h) / 2, s, wid(h));
       }
+    }
+    m.lineCap = "round"; m.lineJoin = "round";
+    for (const p of W.polys) {
+      m.strokeStyle = p.cls === 3 ? "#f2c27a" : p.cls === 2 ? "#efe6c8" : "#e8dcb4";
+      m.lineWidth = p.cls === 3 ? 3.2 : p.cls === 2 ? 2 : 1.6;
+      m.beginPath(); p.pts.forEach((q, k) => k ? m.lineTo(q.x / B * s, q.y / B * s) : m.moveTo(q.x / B * s, q.y / B * s)); m.stroke();
     }
     base = cv;
     return cv;
