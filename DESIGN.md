@@ -157,7 +157,7 @@ The game clock runs 1 real second = 1 game minute. Night falls from 19:30 to 06:
 
 | Keyboard / mouse | Action |
 | --- | --- |
-| WASD / arrows | Walk, or drive (W gas, S brake/reverse, A/D steer) |
+| WASD / arrows | Walk, or drive: the car heads the screen direction you press (diagonals work; press away from the car to reverse) |
 | Shift | Sprint on foot |
 | Space | Handbrake |
 | F | Enter or exit a vehicle. Carjack an occupied one |
@@ -171,7 +171,7 @@ The game clock runs 1 real second = 1 game minute. Night falls from 19:30 to 06:
 | C | Camera zoom |
 | Esc / P | Pause |
 
-**Touch:** a left virtual joystick (steer and throttle when driving), plus buttons for Car, Use, Fire, Weapon, Run/Handbrake and Map. Fire auto-aims.
+**Touch:** a left virtual joystick (steer and throttle when driving), the car drives toward the direction you push, plus buttons for Car, Use, Fire, Weapon, Run/Handbrake and Map. Fire auto-aims.
 
 ---
 

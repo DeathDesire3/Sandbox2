@@ -71,7 +71,7 @@ test("a new player can get in the starter car, drive and get out", () => {
   enterStarter();
   assert.ok(game.p.car, "entered the car");
   const y0 = game.p.car.y;
-  step(90, "w");
+  step(90, "gas");
   assert.ok(game.p.car.y > y0 + 60, "drove forward out of the lot");
   step(60, " ");
   game.enterExit();
@@ -198,11 +198,12 @@ for (const id of ["strip", "drag"]) {
       const ang = Math.atan2(cp.y - v.y, cp.x - v.x) - v.a, turn = Math.atan2(Math.sin(ang), Math.cos(ang));
       const d = Math.hypot(cp.x - v.x, cp.y - v.y), sp = Math.hypot(v.vx, v.vy);
       const want = Math.abs(turn) > .5 ? 90 : d < 220 ? 170 : 400;
-      const keys = [];
-      if (sp < want) keys.push("w"); else if (sp > want + 30) keys.push("s");
-      if (Math.abs(turn) > .03) keys.push(turn > 0 ? "d" : "a");
-      step(1, ...keys);
+      // push the stick toward the next checkpoint, easing off when too fast
+      const a = Math.atan2(cp.y - v.y, cp.x - v.x), mag = sp < want ? 1 : sp > want + 30 ? .21 : .5;
+      game.stick.x = Math.cos(a) * mag; game.stick.y = Math.sin(a) * mag; game.stick.active = true;
+      step(1, ...(sp > want + 60 ? ["brake"] : []));
     }
+    game.stick.active = false;
     assert.equal(game.mode, "result", "race finished");
     assert.ok(game.S.records[id] > 0);
     assert.equal(game.race, null);
@@ -219,7 +220,7 @@ test("stunt ramps launch the car and pay a unique bonus", () => {
   assert.equal(game.p.car, car);
   const cash = game.p.cash;
   let air = false;
-  for (let k = 0; k < 400 && !(air && !car.z); k++) { step(1, "w"); if (car.z > 0) air = true; }
+  for (let k = 0; k < 400 && !(air && !car.z); k++) { step(1, "gas"); if (car.z > 0) air = true; }
   step(30);
   assert.ok(air, "went airborne");
   assert.ok(game.S.jumps.includes(st.id));

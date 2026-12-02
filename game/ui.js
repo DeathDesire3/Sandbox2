@@ -133,7 +133,7 @@
 
   function pauseMenu() {
     const S = G.S, st = S.stats;
-    const sheet = frame("Paused", "SUNDOWN COUNTY", '<div class="statsgrid">' +
+    const sheet = frame("Paused", "SUNDOWN COUNTY · " + (document.getElementById("ver")?.textContent || ""), '<div class="statsgrid">' +
       [["Cash", money(G.p.cash)], ["Packages", S.packages.length + " / " + W.packages.length], ["Stunt jumps", S.jumps.length + " / " + W.STUNTS.length], ["Races won", st.races], ["Garage", S.garage.length + " cars"], ["Properties", S.props.length], ["Distance driven", (st.distance / 8000).toFixed(1) + " km"], ["Peds dropped", st.kills], ["Cops dropped", st.cops]].map(([k, v]) => "<div>" + k + "<b>" + v + "</b></div>").join("") +
       '</div><div class="actions"><button class="btn primary" id="resume">Resume</button><button class="btn" id="openmap">Map</button><button class="btn" id="handbook">Field guide</button>' +
       (G.race ? '<button class="btn danger" id="abandon">Abandon race</button>' : "") +
@@ -170,8 +170,8 @@
     };
   }
   function guideMenu() {
-    const keys = [["Walk / drive", "WASD · arrows"], ["Sprint", "Shift"], ["Handbrake / drift", "Space"], ["Enter, exit, carjack", "F"], ["Use shop · start race", "E"], ["Aim & fire", "Mouse · J"], ["Switch weapon", "Q · wheel · 1–7"], ["Throw grenade", "G"], ["Horn / siren", "H"], ["Taxi duty (in a cab)", "T"], ["Camera zoom", "C"], ["Map", "M"], ["Pause", "Esc · P"]];
-    const touch = [["Move / steer", "Left stick"], ["Gas · brake · drift", "Pedals (in car)"], ["Fire (auto-aims)", "FIRE"], ["Get in or out", "CAR"], ["Shops & races", "USE"], ["Switch weapon", "WPN or weapon icon"]];
+    const keys = [["Walk / drive (push the way you want to go)", "WASD · arrows"], ["Sprint", "Shift"], ["Handbrake / drift", "Space"], ["Enter, exit, carjack", "F"], ["Use shop · start race", "E"], ["Aim & fire", "Mouse · J"], ["Switch weapon", "Q · wheel · 1–7"], ["Throw grenade", "G"], ["Horn / siren", "H"], ["Taxi duty (in a cab)", "T"], ["Camera zoom", "C"], ["Map", "M"], ["Pause", "Esc · P"]];
+    const touch = [["Walk / drive (push the way you want to go)", "Left stick"], ["Gas · brake · drift", "Pedals (in car)"], ["Fire (auto-aims)", "FIRE"], ["Get in or out", "CAR"], ["Shops & races", "USE"], ["Switch weapon", "WPN or weapon icon"]];
     frame("Field guide", "COUNTY HANDBOOK", '<p>No story, no rules — do what you want. Grab a car, follow the radar to a shop, or stop in a checkered circle to race. Cash comes from races, stunt jumps, taxi fares, freight runs, hidden packages and… less legal work.</p><div class="grid2"><div><h3>Keyboard & mouse</h3>' + keys.map(r => '<div class="guide-row"><span>' + r[0] + "</span><span>" + r[1] + "</span></div>").join("") + '</div><div><h3>Touch</h3>' + touch.map(r => '<div class="guide-row"><span>' + r[0] + "</span><span>" + r[1] + "</span></div>").join("") +
       '<h3>Wanted level</h3><p>Shooting, hitting people, stealing cop cars and robbing stores add stars. Break line of sight to make them flash and drop, or drive into any spray shop for a fresh coat of paint.</p></div></div><h3>Cheats · type them while playing</h3>' + D.cheats.map(c => '<div class="guide-row"><span>' + c.desc + "</span><span>" + c.code + "</span></div>").join(""), true);
   }

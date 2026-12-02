@@ -330,10 +330,13 @@ const Game = (() => {
     p.punch = Math.max(0, p.punch - dt);
     if (p.car) {
       const v = p.car;
-      let gas = hold("w", "arrowup") ? 1 : 0, brake = hold("s", "arrowdown") ? 1 : 0, steer = (hold("d", "arrowright") ? 1 : 0) - (hold("a", "arrowleft") ? 1 : 0);
-      const smag = Math.min(1, hyp(stick.x, stick.y));
-      if (stick.active && smag > .2) { // the car drives toward wherever you push the stick (screen direction)
-        const want = Math.atan2(stick.y, stick.x), vf = E.fwdSpeed(v), diff = E.angDiff(v.a, want);
+      let gas = 0, brake = 0, steer = 0;
+      // the car drives toward the screen direction you push: stick, arrows or WASD
+      let sx = (hold("d", "arrowright") ? 1 : 0) - (hold("a", "arrowleft") ? 1 : 0), sy = (hold("s", "arrowdown") ? 1 : 0) - (hold("w", "arrowup") ? 1 : 0);
+      if (stick.active && hyp(stick.x, stick.y) > .2) { sx = stick.x; sy = stick.y; }
+      const smag = Math.min(1, hyp(sx, sy));
+      if (smag > .2) {
+        const want = Math.atan2(sy, sx), vf = E.fwdSpeed(v), diff = E.angDiff(v.a, want);
         if (Math.abs(diff) > 2.35 && vf < 70) { // pointing behind you: back up toward it
           brake = smag; gas = 0;
           steer = clamp(-E.angDiff(v.a, want + Math.PI) * 1.8, -1, 1);

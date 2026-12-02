@@ -32,7 +32,7 @@ Then open **http://localhost:8000**. From a phone on the same Wi-Fi, use your co
 
 | Keyboard & mouse | Touch | Action |
 | --- | --- | --- |
-| WASD / arrows | Left stick | Walk, or drive (W gas, S brake/reverse) |
+| WASD / arrows | Left stick | Walk, or drive: the car goes the way you press on screen (press the opposite way to reverse) |
 | Shift | RUN | Sprint |
 | Space | DRIFT | Handbrake |
 | F | CAR | Get in or out of a car, carjack |
@@ -80,6 +80,7 @@ node --test tests/sandbox.test.cjs
 | --- | --- |
 | game/world.js | Regions, water, road graph, lots and buildings, venues, races, A* routing |
 | game/data.js | Vehicles, weapons, clothes, paints, liveries, neon, dealers, food menus, cheats |
+| index.html | Page, HUD and touch controls. The version number (`#ver` and the start screen) lives here: bump it with each release |
 | game/interior.js | Walkable mall interiors: floors, shops, escalators, food court, shoppers |
 | game/entities.js | Vehicle physics, traffic/police/racer AI, pedestrians, bullets, explosions |
 | game/sim.js | Player, wanted level, shops, garage, races, jobs, stunts, pickups, saves |

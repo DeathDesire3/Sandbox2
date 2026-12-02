@@ -262,3 +262,6 @@ body.driving #stickZone::after { content: "STEER"; }
   .sheet { padding: 12px 14px; }
   #atlas { height: 54vh; }
 }
+
+#ver { position: fixed; left: 50%; bottom: calc(4px + env(safe-area-inset-bottom)); transform: translateX(-50%); font: 600 10px/1 monospace; color: #f6ebd1; opacity: .55; pointer-events: none; z-index: 5; letter-spacing: .05em; text-shadow: 0 1px 2px #000a; }
+.bootCard .ver { margin-top: 8px; font: 600 11px monospace; opacity: .6; }
