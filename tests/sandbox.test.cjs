@@ -49,6 +49,33 @@ test("the map grows east from the map file: the Redrock Range, the Strait, and o
   assert.ok(world.LABELS.some(l => l[0] === "MARINA CITY"));
 });
 
+test("the link: expressway, Redrock Tunnel and Strait Bridge reach the east; Coast Road and causeway loop back", () => {
+  const { world } = start();
+  const B = world.B, byName = n => world.polys.filter(p => p.name === n);
+  // a route from Palm City to the east bank now exists, over the bridge
+  const route = world.findPath(world.JN("rampE120"), "bridgeE");
+  assert.ok(route && route.length > 20, "Palm City to Marina by road");
+  const tunnel = byName("Redrock Tunnel")[0], bridge = byName("Strait Bridge")[0];
+  assert.equal(tunnel.kind, "tunnel"); assert.equal(bridge.kind, "bridge");
+  // inside the tunnel: the road is open, the walls are solid, and it's named
+  const mid = tunnel.pts[tunnel.pts.length >> 1], a = tunnel.pts[(tunnel.pts.length >> 1) + 1], l = Math.hypot(a.x - mid.x, a.y - mid.y), nx = -(a.y - mid.y) / l, ny = (a.x - mid.x) / l;
+  assert.equal(world.blocked(mid.x, mid.y, 8), false);
+  assert.equal(world.blocked(mid.x + nx * (world.HW[3] + 20), mid.y + ny * (world.HW[3] + 20), 8), true, "tunnel wall");
+  assert.equal(world.district(mid.x, mid.y), "Redrock Tunnel");
+  assert.ok(world.tunnelAt(mid.x, mid.y).depth > 20 * B / 2, "deep under the range");
+  // the bridge and the causeway carry traffic over the water
+  const bm = bridge.pts[bridge.pts.length >> 1];
+  assert.ok(world.water(bm.x, bm.y) && !world.blocked(bm.x, bm.y, 8));
+  assert.equal(world.district(bm.x, bm.y), "Strait Bridge");
+  const cw = byName("Strait Causeway")[0], cm = cw.pts[cw.pts.length >> 1];
+  assert.ok(world.water(cm.x, cm.y) && !world.blocked(cm.x, cm.y, 8));
+  // a loop: every junction on the link has at least two roads, so traffic never dead-ends
+  for (const k of ["redrockJ", "tunnelW", "tunnelE", "bridgeE", "causewayE", "causewayW"]) assert.ok(world.pnodes.get(k).adj.length >= 2, k);
+  // the races from before the link still use only the original roads
+  for (const rc of world.races.filter(r => !r.newRoads)) for (const q of world.raceRoute(rc).points) assert.ok(!world.tunnelAt(q.x, q.y) || world.tunnelAt(q.x, q.y).d > 200, rc.id);
+  assert.ok(world.SIGNS.length >= 4);
+});
+
 test("the county is big: 448×210 blocks with an organic ~12,000-block city, forest, desert, beach and water", () => {
   const { world } = start();
   assert.equal(world.width, 448 * 320);
@@ -203,7 +230,7 @@ test("gunfire draws the police, and getting wasted respawns at a hospital", () =
   assert.ok(h, "respawned at a hospital");
 });
 
-for (const id of ["strip", "drag"]) {
+for (const id of ["strip", "drag", "strait"]) {
   test(id + " race: circle starts the cutscene, countdown, and can be finished", () => {
     const { game, world, step } = start();
     const rc = world.races.find(r => r.id === id);
@@ -218,7 +245,7 @@ for (const id of ["strip", "drag"]) {
     step(60 * 3.2);
     assert.equal(game.race.phase, "run");
     const cps = game.race.route.checkpoints;
-    for (let f = 0; game.race && f < 60 * 240; f++) {
+    for (let f = 0; game.race && f < 60 * 420; f++) {
       const v = game.p.car, cp = cps[game.race.cp];
       const ang = Math.atan2(cp.y - v.y, cp.x - v.x) - v.a, turn = Math.atan2(Math.sin(ang), Math.cos(ang));
       const d = Math.hypot(cp.x - v.x, cp.y - v.y), sp = Math.hypot(v.vx, v.vy);
@@ -449,7 +476,7 @@ test("the Giorno Grand Casino: slots, roulette and blackjack, the house edge fee
   assert.ok(C.slots(5000) === null, "max bet $1,000");
   // over many spins the house wins, and the Family takes it
   let net = 0;
-  for (let k = 0; k < 3000; k++) { game.p.cash = 5000; const s = C.roulette(100, "black"); net += s.win - 100; }
+  for (let k = 0; k < 20000; k++) { game.p.cash = 5000; const s = C.roulette(100, "black"); net += s.win - 100; } // enough spins that luck can't beat the edge
   assert.ok(net < 0, "house edge");
   assert.ok(gangs.report().find(g => g.id === "giorno").take.casino > 0);
   // a big winner gets walked out

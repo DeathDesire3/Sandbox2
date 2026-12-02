@@ -695,6 +695,9 @@ const World = (() => {
       signals.set(e.node, { key: e.node, x: n.x, y: n.y, off: hash(e.i, 7, 5) * 26, main: new Set(n.adj.filter(o => o.p.arterial).map(o => o.p.id)) });
     }
   }
+  // the link to Marina City, laid after everything above so older roads keep their numbers
+  const LEGACY_POLYS = polys.length;
+  for (const r of MD.links || []) { const p = addPoly(r.name, r.cls, roadEnd(r.from), r.via, roadEnd(r.to)); if (r.kind) p.kind = r.kind; }
   const armCache = new Map();
   function sigArms(key) { // the roads meeting at a signalised junction: direction out of it and half width
     if (armCache.has(key)) return armCache.get(key);
@@ -717,7 +720,7 @@ const World = (() => {
     let cum = 0;
     for (let k = 1; k < p.pts.length; k++) {
       const q0 = p.pts[k - 1], q1 = p.pts[k], len = Math.hypot(q1.x - q0.x, q1.y - q0.y);
-      const sg = { p, k, x1: q0.x, y1: q0.y, x2: q1.x, y2: q1.y, hw: HW[p.cls], cls: p.cls, cum, butt: (k === 1 && p.da >= 0) || (k === p.pts.length - 1 && p.db >= 0) };
+      const sg = { p, k, x1: q0.x, y1: q0.y, x2: q1.x, y2: q1.y, hw: HW[p.cls], cls: p.cls, cum, len, butt: (k === 1 && p.da >= 0) || (k === p.pts.length - 1 && p.db >= 0) };
       cum += len;
       const m = HW[p.cls] + 40;
       for (let j = Math.floor((Math.min(q0.y, q1.y) - m) / B); j <= Math.floor((Math.max(q0.y, q1.y) + m) / B); j++)
@@ -734,9 +737,30 @@ const World = (() => {
     const t = clamp(((x - sg.x1) * dx + (y - sg.y1) * dy) / l2, 0, 1);
     return { d: Math.hypot(x - sg.x1 - dx * t, y - sg.y1 - dy * t), t };
   }
-  function polyAt(x, y, m = 0) {
-    let best = 0, name = null;
-    for (const sg of segsAt(Math.floor(x / B), Math.floor(y / B))) if (sg.cls > best && segDist(sg, x, y).d < sg.hw + m) { best = sg.cls; name = sg.p.name; }
+  function polyAt(x, y, m = 0, open = false) { // open: only roads open to the sky (not deep inside a tunnel)
+    let best = 0;
+    for (const sg of segsAt(Math.floor(x / B), Math.floor(y / B))) {
+      if (sg.cls <= best) continue;
+      const { d, t } = segDist(sg, x, y);
+      if (d >= sg.hw + m) continue;
+      if (open && sg.p.kind === "tunnel") { const a = sg.cum + t * sg.len; if (Math.min(a, sg.p.len - a) > PORTAL_CLEAR) continue; }
+      best = sg.cls;
+    }
+    return best;
+  }
+  // ---------------------------------------------------------------- tunnels
+  // A tunnel road runs under the ground: from above you see the mountain (crags may sit over it); inside,
+  // its walls are solid. tunnelAt() says whether a point is in a tunnel's band and how deep in it is.
+  const PORTAL_CLEAR = 170, TUNNEL_WALL = 6;
+  function tunnelAt(x, y) {
+    let best = null;
+    for (const sg of segsAt(Math.floor(x / B), Math.floor(y / B))) {
+      if (sg.p.kind !== "tunnel") continue;
+      const { d, t } = segDist(sg, x, y);
+      if (d > sg.hw + 36 || (best && d >= best.d)) continue;
+      const along = sg.cum + t * sg.len;
+      best = { p: sg.p, d, along, depth: Math.min(along, sg.p.len - along), hw: sg.hw, a: Math.atan2(sg.y2 - sg.y1, sg.x2 - sg.x1) };
+    }
     return best;
   }
   function polyName(x, y, m = 0) {
@@ -753,6 +777,13 @@ const World = (() => {
       }
     return best;
   }
+  // overhead direction signs, squared up to the road beneath
+  const SIGNS = (MD.signs || []).map(([x, y, text]) => {
+    const np = nearestPoly(x * B, y * B, 500);
+    if (!np) return null;
+    const q0 = np.p.pts[np.k - 1], q1 = np.p.pts[np.k];
+    return { x: np.x, y: np.y, a: Math.atan2(q1.y - q0.y, q1.x - q0.x), hw: HW[np.p.cls], text, road: np.p.name };
+  }).filter(Boolean);
   const laneCache = new Map();
   function polyLane(p, fwd, lane) { // lane centre points, travelling a→b if fwd, offset to the driver's right
     const key = p.id + (fwd ? "f" : "r") + lane;
@@ -833,6 +864,8 @@ const World = (() => {
   function district(x, y) {
     const i = Math.floor(x / B), j = Math.floor(y / B), r = region(i, j);
     if (onPier(x, y)) return "Sundown Pier";
+    { const tn = tunnelAt(x, y); if (tn && tn.depth > 30 && tn.d < tn.hw + 10) return tn.p.name; }
+    if (water(x, y)) { for (const sg of segsAt(i, j)) if ((sg.p.kind === "bridge" || sg.p.kind === "causeway") && segDist(sg, x, y).d < sg.hw + 10) return sg.p.name; }
     if (water(x, y)) { const wb = waterBodyAt(x, y); return wb ? wb.name : ocean(x, y) ? MD.coast.name : inLake(x, y) ? MD.lake.name : MD.river.name; }
     if (r === "beach") { const b = MD.beaches.find(b => i >= b.x0 && i < b.x1); return b ? b.name : "Sundown Coast"; }
     if (r === "town") return townAt(i, j).name;
@@ -846,6 +879,9 @@ const World = (() => {
   function area(x, y) { // broad area for HUD eyebrow
     const r = region(Math.floor(x / B), Math.floor(y / B));
     if (r === "mountain" || r === "plain") return terrainAt(Math.floor(x / B) + .5, Math.floor(y / B) + .5).area;
+    if (r === "ocean") return waterBodyAt(x, y) ? "THE STRAIT" : x / B > 311 ? "EAST OF THE STRAIT" : "SUNDOWN BAY";
+    { const tn = tunnelAt(x, y); if (tn && tn.depth > 30 && tn.d < tn.hw + 10) return "REDROCK RANGE"; }
+    if (water(x, y) && waterBodyAt(x, y)) return "THE STRAIT";
     if (x / B > 311 && r !== "city" && r !== "town") return "EAST OF THE STRAIT";
     return r === "forest" ? "WESTERN HIGHLANDS" : r === "desert" || r === "airport" ? "EASTERN BADLANDS" : r === "town" ? "COUNTY TOWN" : "PALM CITY";
   }
@@ -870,10 +906,22 @@ const World = (() => {
     return water(p.x, p.y) ? null : p;
   }
   function spotPoly(k) { // beside a curved road
-    const p = polys[Math.floor(hash(k, 17, 3) * polys.length)], q = p.pts[Math.floor(hash(k, 19, 5) * p.pts.length)];
+    const p = polys[Math.floor(hash(k, 17, 3) * LEGACY_POLYS)], q = p.pts[Math.floor(hash(k, 19, 5) * p.pts.length)];
     const a = hash(k, 23, 7) * Math.PI * 2, d = HW[p.cls] + 24;
     const pt = { x: q.x + Math.cos(a) * d, y: q.y + Math.sin(a) * d };
-    return water(pt.x, pt.y) || polyAt(pt.x, pt.y, 6) ? null : pt;
+    return water(pt.x, pt.y) || oldPolyAt(pt.x, pt.y, 6) ? null : pt;
+  }
+  // only the roads that existed before the link to Marina City (keeps scattered things where they were)
+  const oldPolyAt = (x, y, m) => segsAt(Math.floor(x / B), Math.floor(y / B)).some(sg => sg.p.id < LEGACY_POLYS && segDist(sg, x, y).d < sg.hw + m);
+  // anything scattered that now sits on a newer road is moved to the nearest clear spot beside it
+  function offNewRoad(pt) {
+    const onNew = segsAt(Math.floor(pt.x / B), Math.floor(pt.y / B)).some(sg => sg.p.id >= LEGACY_POLYS && segDist(sg, pt.x, pt.y).d < sg.hw + 20);
+    if (!onNew) return pt;
+    for (let r = 60; r <= 480; r += 30) for (let k = 0; k < 16; k++) {
+      const x = pt.x + Math.cos(k * Math.PI / 8) * r, y = pt.y + Math.sin(k * Math.PI / 8) * r;
+      if (!water(x, y) && !roadAt(x, y, 22)) { pt.x = x; pt.y = y; return pt; }
+    }
+    return pt;
   }
   const LEG = MD.legacy; // scatter inside the original county only, so it stays as it was
   const packages = [];
@@ -893,6 +941,7 @@ const World = (() => {
     if (!p || pickups.some(q => Math.abs(q.x - p.x) + Math.abs(q.y - p.y) < 6 * B)) continue;
     pickups.push({ id: "pu" + pickups.length, kind: pick(PICKUP_KINDS, hash(k, 2, 9)), ...p });
   }
+  for (const p of [...packages, ...pickups]) offNewRoad(p);
 
   // ---------------------------------------------------------------- lots
   const PR = { pine: 7, oak: 8, palm: 4, bush: 0, cactus: 4, rock: 8, lamp: 2, bench: 0, hydrant: 2, bin: 3, umbrella: 0, towel: 0, planter: 6, fountain: 26, chimney: 9, pump: 4, plane: 34, tower: 0, wheel: 40, crane: 0, net: 0, stump: 3, log: 5, tent: 9 };
@@ -945,7 +994,7 @@ const World = (() => {
     const dry = (x, y, w, h) => !water(x, y) && !water(x + w, y) && !water(x, y + h) && !water(x + w, y + h) && !water(x + w / 2, y + h / 2);
     const bld = (x, y, w, h, style, o = {}) => {
       if (w < 8 || h < 8 || !dry(x - 4, y - 4, w + 8, h + 8)) return null;
-      for (let a = 0; a <= 4; a++) for (let b2 = 0; b2 <= 4; b2++) if (polyAt(x + w * a / 4, y + h * b2 / 4, 16) || miniAt(x + w * a / 4, y + h * b2 / 4, 22)) return null;
+      for (let a = 0; a <= 4; a++) for (let b2 = 0; b2 <= 4; b2++) if (polyAt(x + w * a / 4, y + h * b2 / 4, 16, true) || miniAt(x + w * a / 4, y + h * b2 / 4, 22)) return null;
       const b = { x, y, w, h, style, floors: 1, solid: true, ...o };
       L.buildings.push(b);
       return b;
@@ -1054,7 +1103,7 @@ const World = (() => {
       for (let k = 0; k < n; k++) {
         const w = 70 + r() * (60 + 110 * e), h = 64 + r() * (50 + 100 * e);
         const x = L.x + 8 + r() * Math.max(1, B - w - 50), y = L.y + 8 + r() * Math.max(1, B - h - 50);
-        if (roadAt(x + w / 2, y + h / 2, Math.max(w, h) / 2 + 40)) continue;
+        if (polyAt(x + w / 2, y + h / 2, Math.max(w, h) / 2 + 40, true)) continue;
         bld(x, y, w, h, "crag", { floors: 3 + Math.round(elev(x + w / 2, y + h / 2) * 10) });
       }
       scatter(3 + Math.floor(r() * (5 + 8 * (1 - e))), ["rock", "rock", "rock", "bush", "cactus"]);
@@ -1468,6 +1517,7 @@ const World = (() => {
     if (x < r || y < r || x > width - r || y > height - r) return true;
     { const ni = Math.round(x / B), nj = Math.round(y / B); if (roundabouts.has(ni + "," + nj) && Math.hypot(x - ni * B, y - nj * B) < ISLAND + r) return true; }
     if (miniAt(x, y, r, true)) return true;
+    { const tn = tunnelAt(x, y); if (tn && tn.depth > 0 && (tn.d < tn.hw || tn.depth > 10)) return tn.d + r > tn.hw + TUNNEL_WALL; }
     if (water(x, y) && !roadAt(x, y)) return true;
     const i = Math.floor(x / B), j = Math.floor(y / B);
     const L = lot(i, j);
@@ -1485,6 +1535,7 @@ const World = (() => {
   // bullets: buildings only (props and trees let shots through)
   function wallAt(x, y) {
     if (x < 0 || y < 0 || x > width || y > height) return true;
+    { const tn = tunnelAt(x, y); if (tn && tn.depth > 10) return tn.d > tn.hw + TUNNEL_WALL; }
     const L = lot(Math.floor(x / B), Math.floor(y / B));
     for (const b of L.buildings) if (b.solid && b.floors > 0 && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) return true;
     return false;
@@ -1534,7 +1585,7 @@ const World = (() => {
     });
   }
   // returns [{x, y, node?}] along road centre lines, or null
-  function findPath(a, b, maxIter = 200000) {
+  function findPath(a, b, maxIter = 200000, roadsBefore = Infinity) { // roadsBefore: use only roads numbered below this
     const s = keyIdx(a), goal = keyIdx(b);
     if (s < 0 || goal < 0) return null;
     gen++;
@@ -1593,7 +1644,7 @@ const World = (() => {
         }
       }
       for (const ex of polyExits(node)) {
-        if (came[st] >= 0 && ex.dOut === (d + 2) % 4 && how[st] >= 0 && polys[how[st] >> 1] === ex.p) continue;
+        if (ex.p.id >= roadsBefore || (came[st] >= 0 && ex.dOut === (d + 2) % 4 && how[st] >= 0 && polys[how[st] >> 1] === ex.p)) continue;
         relax(st, g, node, d, ex.dOut, ex.to, ex.dIn, ex.p.len / B * (ex.p.cls === 3 ? .5 : ex.p.cls === 2 ? .75 : .9), ex.p.id * 2 + (ex.fwd ? 1 : 0));
       }
     }
@@ -1632,6 +1683,7 @@ const World = (() => {
     { id: "dunes", name: "Redrock Rally", kind: "Desert rally", via: [[213, 100], [213, 102], "mesaJ", "mesaFar", JN("rampE152"), JN("beltMesa"), "mesaJ", [213, 102], [213, 100]], laps: 1, prize: 2400, model: "rancher" },
     { id: "drag", name: "Airfield Drag", kind: "Drag race", points: [[201 * B, 50 * B], [228.5 * B, 50 * B]], laps: 1, prize: 900, model: "phantom" },
     { id: "boonlay", name: "Boon Lay Sprint", kind: "Arterial sprint", via: ["blw1", "blw4", "blw7", "blw10", "blw12"], laps: 1, prize: 2000, model: "velo" },
+    { id: "strait", name: "Strait Run", kind: "Tunnel & bridge sprint", via: ["redrockJ", "tunnelW", "tunnelE", "bridgeE", "causewayE", "causewayW", "redrockJ"], laps: 1, prize: 3500, model: "comet", newRoads: true },
     { id: "tour", name: "Sundown Grand Tour", kind: "Cross-county", via: [[118, 72], rampGrid.rampN118, JN("rampN118"), JN("beltNW"), [19, 60], [19, 66], [24, 66], JN("rampW88"), rampGrid.rampW88, [118, 88], [118, 72]], laps: 1, prize: 5000, model: "velo" }
   ];
   const raceCache = new Map();
@@ -1645,7 +1697,8 @@ const World = (() => {
       for (let k = 1; k <= n; k++) cps.push({ x: a.x + (b.x - a.x) * k / n, y: a.y + (b.y - a.y) * k / n });
     } else {
       for (let k = 0; k + 1 < rc.via.length; k++) {
-        const seg = findPath(rc.via[k], rc.via[k + 1]);
+        // races from before the link keep to the roads they were designed on
+        const seg = findPath(rc.via[k], rc.via[k + 1], 200000, rc.newRoads ? Infinity : LEGACY_POLYS);
         if (!seg) return null;
         points = points.concat(points.length ? seg.slice(1) : seg);
       }
@@ -1696,7 +1749,7 @@ const World = (() => {
     polys, pnodes, attach, link, polyAt, polyName, nearestPoly, polyLane, segsAt, nearestAny, roadSpot, gkey,
     ZONES, zoneAt, isRoundabout, roundabouts, RB, ISLAND, culdesacs, miniRb, MRB, MISLAND, miniAt, miniOf: key => miniRb.find(m2 => m2.key === key) || null, isMiniRb: key => miniRb.some(m2 => m2.key === key), JN,
     signals, sigState, sigArms, inArt, ART_NAME, nearCanal, CANAL,
-    MAP: MD, LABELS: MD.labels, elev, elevGrid, waterBodyAt, terrainAt, inPoly,
+    MAP: MD, LABELS: MD.labels, elev, elevGrid, waterBodyAt, terrainAt, inPoly, tunnelAt, LEGACY_POLYS, SIGNS, PORTAL_CLEAR, TUNNEL_WALL,
     // does this cell need its water drawn? (cheap test before sampling water() across it)
     nearWaterCell: (i, j, reg = region(i, j)) => nearCanal(i, j) || reg === "beach" || reg === "ocean" || nearWaterBody(i, j) || Math.abs((i + .5) * B - riverX((j + .5) * B)) < 1.6 * B || Math.hypot((i + .5) * B - LAKE.x, (j + .5) * B - LAKE.y) < LAKE.r * 1.3 + B
   };

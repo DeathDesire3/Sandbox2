@@ -10,7 +10,7 @@ const Scene = (() => {
   const coarse = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
   const q = { dpr: coarse ? 1.35 : 1.6, max: coarse ? 1.5 : 1.6, budget: coarse ? 3 : 5 };
   const hyp = Math.hypot;
-  const REGION_COL = { city: "#b6ab91", town: "#b5ab8b", forest: "#859263", desert: "#d5b884", beach: "#e4d2a2", airport: "#a39e8c", ocean: "#4d8f98" };
+  const REGION_COL = { city: "#b6ab91", town: "#b5ab8b", forest: "#859263", desert: "#d5b884", beach: "#e4d2a2", airport: "#a39e8c", ocean: "#4d8f98", mountain: "#b98a62", plain: "#93a266" };
   const MAP_COL = { city: "#8d8f80", town: "#8f8e7c", forest: "#5f7655", desert: "#c2a273", beach: "#dcc893", airport: "#9a9586", ocean: "#3f7f8a", mountain: "#a8774f", plain: "#7f9258" };
   // mountains on the maps: tinted by height and lit from the north-west, like a relief map
   const MTN = [[0, [194, 162, 115]], [.3, [178, 133, 90]], [.6, [150, 100, 66]], [1, [110, 70, 46]]];
@@ -84,7 +84,12 @@ const Scene = (() => {
     const segs = W.segsAt(i, j);
     if (segs.length) {
       m.save(); m.translate(-i * B * k, -j * B * k); m.lineCap = "round";
-      for (const sg of segs) { m.strokeStyle = sg.p.arterial ? "#f6dcaa" : sg.cls === 3 ? "#f2c27a" : "#e3dbc0"; m.lineWidth = Math.max(1.6, sg.hw * 2 * k * .9); m.beginPath(); m.moveTo(sg.x1 * k, sg.y1 * k); m.lineTo(sg.x2 * k, sg.y2 * k); m.stroke(); }
+      for (const sg of segs) {
+        m.strokeStyle = sg.p.arterial ? "#f6dcaa" : sg.cls === 3 ? "#f2c27a" : "#e3dbc0"; m.lineWidth = Math.max(1.6, sg.hw * 2 * k * .9);
+        if (sg.p.kind === "tunnel") { m.setLineDash([5, 4]); m.lineDashOffset = -sg.cum * k; m.lineCap = "butt"; m.globalAlpha = .75; }
+        m.beginPath(); m.moveTo(sg.x1 * k, sg.y1 * k); m.lineTo(sg.x2 * k, sg.y2 * k); m.stroke();
+        if (sg.p.kind === "tunnel") { m.setLineDash([]); m.lineCap = "round"; m.globalAlpha = 1; }
+      }
       m.restore();
     }
     for (const [a, b] of [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]]) if (W.isRoundabout(a, b)) { m.fillStyle = "#e3dbc0"; m.beginPath(); m.arc((a - i) * S, (b - j) * S, 6.5, 0, 7); m.fill(); m.fillStyle = "#6f8a5a"; m.beginPath(); m.arc((a - i) * S, (b - j) * S, 2.6, 0, 7); m.fill(); }
@@ -149,8 +154,10 @@ const Scene = (() => {
     for (const p of W.polys) {
       m.strokeStyle = p.arterial ? "#f6dcaa" : p.cls === 3 ? "#f2c27a" : p.cls === 2 ? "#efe6c8" : "#e8dcb4";
       m.lineWidth = p.cls === 3 ? 3.2 : p.cls === 2 ? 2 : 1.6;
+      m.setLineDash(p.kind === "tunnel" ? [4, 3] : []);
       m.beginPath(); p.pts.forEach((q, k) => k ? m.lineTo(q.x / B * s, q.y / B * s) : m.moveTo(q.x / B * s, q.y / B * s)); m.stroke();
     }
+    m.setLineDash([]);
     base = cv;
   }
 
@@ -299,6 +306,77 @@ const Scene = (() => {
     }
     c.globalAlpha = 1;
   }
+  // ---------------------------------------------------------------- tunnels
+  function tunnelView() { // the tunnel the player is deep inside, or null
+    const pb = G.p.car || G.p, tn = W.tunnelAt(pb.x, pb.y);
+    return tn && tn.depth > 30 && tn.d < tn.hw + 14 ? tn : null;
+  }
+  const tunnelEdges = new Map();
+  function edgesOf(p) { // the tunnel's outline: wall faces on both sides
+    if (tunnelEdges.has(p.id)) return tunnelEdges.get(p.id);
+    const o = W.HW[p.cls] + W.TUNNEL_WALL + 8, L = [], R = [];
+    p.pts.forEach((q, k) => {
+      const a = p.pts[Math.max(0, k - 1)], b = p.pts[Math.min(p.pts.length - 1, k + 1)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l;
+      L.push([q.x + nx * o, q.y + ny * o]); R.push([q.x - nx * o, q.y - ny * o]);
+    });
+    const e = { poly: L.concat(R.reverse()) };
+    tunnelEdges.set(p.id, e);
+    return e;
+  }
+  const strokePts = (p, w, col, dash = null, off = 0) => {
+    c.strokeStyle = col; c.lineWidth = w; c.setLineDash(dash || []); c.lineCap = dash ? "butt" : "round"; c.lineJoin = "round";
+    c.beginPath();
+    p.pts.forEach((q, k) => {
+      let x = q.x, y = q.y;
+      if (off) { const a = p.pts[Math.max(0, k - 1)], b = p.pts[Math.min(p.pts.length - 1, k + 1)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1; x -= (b.y - a.y) / l * off; y += (b.x - a.x) / l * off; }
+      k ? c.lineTo(x, y) : c.moveTo(x, y);
+    });
+    c.stroke(); c.setLineDash([]);
+  };
+  function tunnelInside(tn, t) { // the bore: tiled walls, road, lane lines and a row of lamps
+    const p = tn.p, hw = W.HW[p.cls], wall = (hw + W.TUNNEL_WALL + 8) * 2;
+    strokePts(p, wall + 10, "#2a2826");
+    strokePts(p, wall, "#77746b");
+    strokePts(p, wall - 8, "#5d5b55");
+    strokePts(p, hw * 2 + 6, "#9b998f");
+    strokePts(p, hw * 2, "#3f4241");
+    for (const o of [-26, 26]) strokePts(p, 1.6, "#d9d5c6", [16, 14], o);
+    for (const o of [-(hw - 4), hw - 4]) strokePts(p, 1.6, "#e8c15a", null, o);
+    strokePts(p, 3, "#b8b5a8");
+  }
+  function tunnelMask(tn, t) { // darkness everywhere but the bore, then the lamps
+    const p = tn.p, hw = W.HW[p.cls], e = edgesOf(p);
+    c.save();
+    // daylight spills in through the nearer portal
+    const pb = G.p.car || G.p, ends = [p.pts[0], p.pts[p.pts.length - 1]], out = [p.pts[Math.min(4, p.pts.length - 1)], p.pts[Math.max(0, p.pts.length - 5)]];
+    const k0 = Math.hypot(ends[0].x - pb.x, ends[0].y - pb.y) < Math.hypot(ends[1].x - pb.x, ends[1].y - pb.y) ? 0 : 1, en = ends[k0], dl = Math.hypot(en.x - out[k0].x, en.y - out[k0].y) || 1;
+    const lx = en.x + (en.x - out[k0].x) / dl * 120, ly = en.y + (en.y - out[k0].y) / dl * 120;
+    const gl = c.createRadialGradient(lx, ly, 20, lx, ly, 520);
+    gl.addColorStop(0, "rgba(6,8,10,.35)"); gl.addColorStop(1, "rgba(6,8,10,.9)");
+    c.fillStyle = gl;
+    c.beginPath(); c.rect(view.left - 10, view.top - 10, view.w + 20, view.h + 20);
+    e.poly.forEach(([x, y], k) => k ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath();
+    c.fill("evenodd");
+    c.globalAlpha = .18; c.fillStyle = "#0b0d14";
+    c.beginPath(); e.poly.forEach(([x, y], k) => k ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.fill();
+    c.globalAlpha = 1; c.globalCompositeOperation = "lighter";
+    let acc = 0;
+    for (let k = 1; k < p.pts.length; k++) {
+      const a = p.pts[k - 1], b = p.pts[k], l = Math.hypot(b.x - a.x, b.y - a.y), nx = -(b.y - a.y) / (l || 1), ny = (b.x - a.x) / (l || 1);
+      for (let d = Math.ceil(acc / 90) * 90; d < acc + l; d += 90) {
+        const f = (d - acc) / (l || 1), x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f;
+        if (x < view.left - 100 || x > view.left + view.w + 100 || y < view.top - 100 || y > view.top + view.h + 100) continue;
+        for (const sd of [-1, 1]) {
+          const lx = x + nx * sd * (hw + W.TUNNEL_WALL + 4), ly = y + ny * sd * (hw + W.TUNNEL_WALL + 4);
+          const g = c.createRadialGradient(lx, ly, 1, lx, ly, 46); g.addColorStop(0, "rgba(255,190,110,.32)"); g.addColorStop(1, "rgba(255,170,90,0)");
+          c.fillStyle = g; c.beginPath(); c.arc(lx, ly, 46, 0, 7); c.fill();
+          c.fillStyle = "#ffd9a0"; c.fillRect(lx - 4, ly - 1.5, 8, 3);
+        }
+      }
+      acc += l;
+    }
+    c.restore();
+  }
   function draw(t) {
     const { w, h } = resize();
     G.setView(w, h);
@@ -322,9 +400,13 @@ const Scene = (() => {
       if (tile) c.drawImage(tile, i * B, j * B, B + .6, B + .6);
       else { c.fillStyle = REGION_COL[W.region(i, j)]; c.fillRect(i * B, j * B, B + 1, B + 1); }
     }
+    // underground? then the tunnel is drawn over the mountain, and only what's in the tunnel shows
+    const under = tunnelView(), hide = o => { const tn = W.tunnelAt(o.x, o.y), inT = !!tn && tn.d < tn.hw + 14 && tn.depth > 0; return under ? !inT : inT && tn.depth > 30; };
+    if (under) tunnelInside(under, t);
     decals();
     trafficLights(t);
-    const inView = (o, m = 60) => o.x > view.left - m && o.x < view.left + view.w + m && o.y > view.top - m && o.y < view.top + view.h + m;
+    const inView0 = (o, m = 60) => o.x > view.left - m && o.x < view.left + view.w + m && o.y > view.top - m && o.y < view.top + view.h + m;
+    const inView = (o, m) => inView0(o, m) && !hide(o);
     for (const r of W.races) if (inView(r, 80) && !G.race) raceCircle(r, t);
     for (const v of W.places) if (inView(v)) marker(v, t);
     for (const pu of W.pickups) if (inView(pu) && !((G.S.taken.get(pu.id) || 0) > G.elapsed)) A.pickup(c, pu, t);
@@ -386,6 +468,7 @@ const Scene = (() => {
       if (!r && (G.S.way || G.S.delivery || (tx && tx.stage === "drop"))) { c.strokeStyle = "#ffe28a"; c.lineWidth = 3; c.setLineDash([6, 5]); c.beginPath(); c.arc(tg.x, tg.y, 34, 0, 7); c.stroke(); c.setLineDash([]); }
     }
     if (E.heli) A.heli(c, E.heli, t);
+    if (under) tunnelMask(under, t);
     // spray booth cutscene: roller door
     const cut = G.S.cut;
     if (cut && (cut.kind === "sprayIn" || cut.kind === "sprayOut")) {
@@ -401,7 +484,7 @@ const Scene = (() => {
     if (cut && cut.kind === "reveal") for (let n = 0; n < 10; n++) { const a = t * 2 + n * .63; A.ellipse(c, cut.x + Math.cos(a) * 40, cut.y + Math.sin(a) * 30, 1.6, 1.6, "#fff4c0"); }
     // time of day
     const dark = darkness(G.clock);
-    if (dark > .02) lighting(t, dark);
+    if (dark > .02 && !under) lighting(t, dark);
     const dusk = Math.sin(Math.PI * Math.min(1, dark * 1.6)) * (G.clock > 720 ? 1 : .6);
     if (dusk > .02) { c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = "rgba(255,130,60," + (.12 * dusk).toFixed(3) + ")"; c.fillRect(0, 0, canvas.width, canvas.height); }
     c.setTransform(1, 0, 0, 1, 0, 0);

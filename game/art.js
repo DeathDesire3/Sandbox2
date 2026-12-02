@@ -445,9 +445,121 @@ const Art = (() => {
       tree(c, { x, y: y + 4, kind: "palm", s: 1.1 });
     }
   }
+  // ---------------------------------------------------------------- link roads: bridge, causeway, tunnel portals, signs
+  const along = (p, d) => { // point and heading at distance d along a road
+    let acc = 0;
+    for (let k = 1; k < p.pts.length; k++) {
+      const a = p.pts[k - 1], b = p.pts[k], l = Math.hypot(b.x - a.x, b.y - a.y);
+      if (acc + l >= d || k === p.pts.length - 1) { const t = Math.max(0, Math.min(1, (d - acc) / (l || 1))); return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, a: Math.atan2(b.y - a.y, b.x - a.x) }; }
+      acc += l;
+    }
+  };
+  const BRIDGES = W.polys.filter(p => p.kind === "bridge").map(p => Object.assign(p, { box: { x0: Math.min(...p.pts.map(q => q.x)), x1: Math.max(...p.pts.map(q => q.x)), y0: Math.min(...p.pts.map(q => q.y)), y1: Math.max(...p.pts.map(q => q.y)) } }));
+  const PYLON_H = 150, CABLE = [44, 80, 116, 152, 188, 224, 260, 296, 332];
+  const pylonsOf = p => p.len > 2400 ? [p.len * .3, p.len * .7] : [p.len / 2];
+  const geoCache = new Map();
+  function bridgeGeo(p) { // pylons, their legs and the cable anchors along the deck edges, worked out once
+    if (geoCache.has(p.id)) return geoCache.get(p.id);
+    const hw = W.HW[p.cls], top = [PYLON_H * .62, PYLON_H * .7];
+    const pylons = pylonsOf(p).map(d0 => {
+      const q = along(p, d0), nx = -Math.sin(q.a), ny = Math.cos(q.a);
+      const sides = [-1, 1].map(sd => ({
+        lx: q.x + nx * sd * (hw + 12), ly: q.y + ny * sd * (hw + 12),
+        cx: q.x + nx * sd * (hw + 11), cy: q.y + ny * sd * (hw + 11),
+        anchors: CABLE.flatMap(dd => [-1, 1].map(dir => along(p, d0 + dir * dd))).map(a => [a.x + nx * sd * (hw + 6), a.y + ny * sd * (hw + 6)])
+      }));
+      const xs = sides.flatMap(sd => [sd.lx + top[0], ...sd.anchors.map(a => a[0] + 16)]), ys = sides.flatMap(sd => [sd.ly + top[1], ...sd.anchors.map(a => a[1] + 18)]);
+      return { q, sides, box: { x0: Math.min(...xs) - 20, x1: Math.max(...xs) + 20, y0: Math.min(...ys) - 20, y1: Math.max(...ys) + 20 } };
+    });
+    const lamps = [];
+    for (let d = 40; d < p.len - 20; d += 110) { const q = along(p, d), nx = -Math.sin(q.a), ny = Math.cos(q.a); for (const sd of [-1, 1]) lamps.push([q.x + nx * sd * (hw + 4), q.y + ny * sd * (hw + 4)]); }
+    const g = { hw, top, pylons, lamps };
+    geoCache.set(p.id, g);
+    return g;
+  }
+  const hits = (b, x0, y0) => b.x0 < x0 + B && b.x1 > x0 && b.y0 < y0 + B && b.y1 > y0;
+  function bridgeUnder(c, p, i, j) { // shadows of the pylons and the cable fans, cast on the water
+    const g = bridgeGeo(p), top = g.top;
+    c.save(); c.lineCap = "round";
+    for (const py of g.pylons) {
+      if (!hits(py.box, i * B, j * B)) continue;
+      for (const sd of py.sides) {
+        c.strokeStyle = "rgba(18,42,52,.28)"; c.lineWidth = 9;
+        c.beginPath(); c.moveTo(sd.lx + 16, sd.ly + 18); c.lineTo(sd.lx + top[0], sd.ly + top[1]); c.stroke();
+        c.lineWidth = 1.2; c.strokeStyle = "rgba(18,42,52,.3)"; c.beginPath();
+        for (const [ax, ay] of sd.anchors) { c.moveTo(sd.lx + top[0], sd.ly + top[1]); c.lineTo(ax + 16, ay + 18); }
+        c.stroke();
+      }
+    }
+    c.restore();
+  }
+  function bridgeOver(c, p) { // lamp posts, cables and the H-shaped pylons
+    const g = bridgeGeo(p), hw = g.hw;
+    for (const [x, y] of g.lamps) rect(c, x - 2, y - 2, 4, 4, "#55605c");
+    c.save(); c.lineCap = "round";
+    for (const py of g.pylons) {
+      c.strokeStyle = "#f3efe4"; c.lineWidth = 1; c.beginPath();
+      for (const sd of py.sides) for (const [ax, ay] of sd.anchors) { c.moveTo(sd.cx, sd.cy); c.lineTo(ax, ay); }
+      c.stroke();
+      c.save(); c.translate(py.q.x, py.q.y); c.rotate(py.q.a);
+      rect(c, -4, -(hw + 12), 8, (hw + 12) * 2, "#8d897e"); rect(c, -3, -(hw + 11), 6, (hw + 11) * 2, "#c9c3b4"); // cross beam over the deck
+      for (const sd of [-1, 1]) { rect(c, -11, sd * (hw + 12) - 11, 22, 22, "#6f6b62"); rect(c, -9, sd * (hw + 12) - 9, 18, 18, "#e2dccd"); rect(c, -9, sd * (hw + 12) - 9, 18, 5, "#f5f1e6"); }
+      c.restore();
+    }
+    c.restore();
+  }
+  function causewayRocks(c, sg, wet) { // a low road on a bank of boulders
+    const dx = sg.x2 - sg.x1, dy = sg.y2 - sg.y1, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+    if (wet) { c.strokeStyle = "#7fb7b4"; c.lineWidth = sg.hw * 2 + 58; c.lineCap = "round"; c.beginPath(); c.moveTo(sg.x1, sg.y1); c.lineTo(sg.x2, sg.y2); c.stroke(); }
+    c.strokeStyle = "#8d877b"; c.lineWidth = sg.hw * 2 + 36; c.beginPath(); c.moveTo(sg.x1, sg.y1); c.lineTo(sg.x2, sg.y2); c.stroke();
+    for (let d = 0; d < l; d += 11) for (const sd of [-1, 1]) {
+      const h = W.hash(Math.round(sg.x1 + d), sd, 77), x = sg.x1 + dx / l * d + nx * sd * (sg.hw + 10 + h * 8), y = sg.y1 + dy / l * d + ny * sd * (sg.hw + 10 + h * 8);
+      ellipse(c, x + 1.5, y + 2, 6 + h * 4, 5 + h * 3, "#4f4b4455"); ellipse(c, x, y, 6 + h * 4, 5 + h * 3, h > .6 ? "#a59e91" : h > .3 ? "#8a847a" : "#77726a");
+    }
+    c.strokeStyle = "#d6cfbe"; c.lineWidth = sg.hw * 2 + 8; c.beginPath(); c.moveTo(sg.x1, sg.y1); c.lineTo(sg.x2, sg.y2); c.stroke();
+  }
+  function portal(c, p, start) { // where a road dives into the mountain: a dark mouth in a rock face
+    const hw = W.HW[p.cls], q = along(p, start ? 0 : p.len), a = start ? q.a : q.a + Math.PI;
+    const ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux; // u points into the tunnel
+    c.save();
+    c.translate(q.x, q.y); c.rotate(a);
+    const g = c.createLinearGradient(0, 0, 110, 0);
+    g.addColorStop(0, "#4b4e4c"); g.addColorStop(.5, "#1b1d1d"); g.addColorStop(1, "#060707");
+    c.fillStyle = g; c.fillRect(0, -hw - 6, 112, (hw + 6) * 2);
+    rect(c, 0, -2, 40, 4, "#a9a79a55");
+    c.restore();
+    // the cliff closes in around and over the bore
+    c.save();
+    for (let k = 0; k < 30; k++) {
+      const th = -1.95 + k / 29 * 3.9, R = hw + 40 + W.hash(k, start ? 1 : 2, 61) * 26;
+      const x = q.x + (Math.cos(th) * ux + Math.sin(th) * nx) * R + ux * 44, y = q.y + (Math.cos(th) * uy + Math.sin(th) * ny) * R + uy * 44, r = 22 + W.hash(k, 5, 62) * 16;
+      ellipse(c, x + 8, y + 9, r, r * .85, "#3e271a40"); ellipse(c, x, y, r, r * .85, "#8f5838"); ellipse(c, x - 3, y - 4, r * .7, r * .6, "#a86c45"); ellipse(c, x - 5, y - 7, r * .35, r * .3, "#c48a5c");
+    }
+    c.restore();
+    // portal frame, wing walls and the name
+    c.save(); c.translate(q.x, q.y); c.rotate(a);
+    rect(c, -2, -hw - 26, 18, (hw + 26) * 2, "#7c776b"); rect(c, 0, -hw - 24, 14, (hw + 24) * 2, "#cfc8b7");
+    for (const sd of [-1, 1]) { c.save(); c.translate(4, sd * (hw + 22)); c.rotate(sd * 2.6); rect(c, 0, -4, 64, 8, "#7c776b"); rect(c, 0, -3, 62, 6, "#bdb6a5"); c.restore(); }
+    c.save(); c.translate(7, 0); c.rotate(start ? Math.PI / 2 : -Math.PI / 2); label(c, p.name.toUpperCase(), 0, 3, 6.5, "#3c3a33"); c.restore();
+    c.restore();
+  }
+  function gantry(c, sn) { // overhead direction sign across the road
+    const span = sn.hw + 16, flip = Math.cos(sn.a) < -.2 || (Math.abs(Math.cos(sn.a)) <= .2 && Math.sin(sn.a) < 0);
+    c.save(); c.translate(sn.x, sn.y); c.rotate(sn.a);
+    rect(c, -3, -span + 9, 6, span * 2 - 18, "#00000030"); // shadow
+    for (const sd of [-1, 1]) rect(c, -4, sd * span - 4, 8, 8, "#5a5f5b");
+    rect(c, -2, -span, 4, span * 2, "#8a8f8a");
+    rect(c, -8, -span + 8, 13, span * 2 - 16, "#1f6b45"); rect(c, -7, -span + 9, 11, span * 2 - 18, "#2b8256");
+    c.rotate(flip ? -Math.PI / 2 : Math.PI / 2);
+    const size = Math.min(7, (span * 2 - 24) / (sn.text.length * .62));
+    label(c, sn.text, 0, (flip ? 1 : -1) * 1.5 + 2.4, size, "#f4f6ef");
+    c.restore();
+  }
   function polyRoads(c, i, j, urb, reg) {
-    const segs = W.segsAt(i, j);
-    if (!segs.length) return;
+    const all = W.segsAt(i, j);
+    if (!all.length) return;
+    const segs = all.filter(sg => sg.p.kind !== "tunnel"); // tunnels run underground: only their portals show
+    const tunnels = [...new Set(all.filter(sg => sg.p.kind === "tunnel").map(sg => sg.p))];
     c.save();
     c.lineCap = "round"; c.lineJoin = "round";
     const seg = (sg, w, col, off = 0, dash = null) => {
@@ -461,8 +573,11 @@ const Art = (() => {
     for (const sg of segs) seg(sg, sg.hw * 2 + (sg.cls === 3 ? 16 : 12), shoulder);
     const bulbs = W.culdesacs.map(k => W.pnodes.get(k)).filter(n => n && n.x > i * B - 80 && n.x < (i + 1) * B + 80 && n.y > j * B - 80 && n.y < (j + 1) * B + 80);
     for (const n of bulbs) ellipse(c, n.x, n.y, 52, 52, shoulder);
+    const big = [...new Set(segs.filter(sg => sg.p.kind === "bridge").map(sg => sg.p))];
     for (const sg of segs) {
       const wet = W.water((sg.x1 + sg.x2) / 2, (sg.y1 + sg.y2) / 2);
+      if (sg.p.kind === "causeway") { causewayRocks(c, sg, wet); continue; }
+      if (sg.p.kind === "bridge") { c.save(); c.translate(16, 18); seg(sg, sg.hw * 2 + 14, "rgba(18,42,52,.32)"); c.restore(); seg(sg, sg.hw * 2 + 14, "#ddd6c6"); seg(sg, sg.hw * 2 + 6, "#77736a"); continue; }
       if (wet) { seg(sg, sg.hw * 2 + 12, "#d5cbb0"); seg(sg, sg.hw * 2 + 4, "#8a8578"); }
     }
     for (const sg of segs) seg(sg, sg.hw * 2, sg.cls === 3 ? "#5c5f5d" : sg.cls === 2 ? "#626563" : "#686b67");
@@ -492,6 +607,10 @@ const Art = (() => {
         seg(sg, 1.4, "#e8e4d8", -(sg.hw - 4)); seg(sg, 1.4, "#e8e4d8", sg.hw - 4);
       }
     }
+    for (const sg of segs) if (sg.p.kind === "bridge") { seg(sg, 2, "#f1ece0", -(sg.hw + 4)); seg(sg, 2, "#f1ece0", sg.hw + 4); }
+    for (const p of big) bridgeOver(c, p);
+    for (const p of tunnels) { portal(c, p, true); portal(c, p, false); }
+    for (const sn of W.SIGNS) if (sn.x > i * B - 200 && sn.x < (i + 1) * B + 200 && sn.y > j * B - 200 && sn.y < (j + 1) * B + 200) gantry(c, sn);
     for (const q of sigs) { // signalised junction: clear box, stop bars and zebra crossings
       ellipse(c, q.x, q.y, 62, 62, "#5c5f5d");
       for (const arm of W.sigArms(q.key)) {
@@ -554,6 +673,17 @@ const Art = (() => {
   }
   function waterLayer(c, i, j) {
     const x0 = i * B, y0 = j * B, g = 4, n = B / g;
+    { // open water: a tile that's the same water all the way across (and a little beyond, for the shore line) is one fill
+      let open = true, deep = 0, shallow = 0;
+      const test = (x, y) => { if (!W.water(x, y)) return false; if (W.ocean(x, y) && y > W.coastY(x) + 260) deep++; else shallow++; return true; };
+      for (let a = 0; a <= 8 && open; a++) for (let b = 0; b <= 8 && open; b++) open = test(x0 + a * 40, y0 + b * 40);
+      for (let k = 0; k <= 16 && open; k++) { const t = k * 20; open = test(x0 + t, y0 - 4) && test(x0 + t, y0 + B + 4) && test(x0 - 4, y0 + t) && test(x0 + B + 4, y0 + t); }
+      if (open && (!deep || !shallow)) {
+        rect(c, x0, y0, B, B, deep ? "#4a8892" : "#5b9aa3");
+        for (let k = 0; k < 70; k++) rect(c, x0 + W.hash(i, j, k + 5100) * B, y0 + W.hash(i, j, k + 5300) * B, 5 + W.hash(i, j, k) * 6, 1, "#8cc4c4");
+        return;
+      }
+    }
     const grid = new Uint8Array((n + 2) * (n + 2));
     let any = false;
     for (let a = -1; a <= n; a++) for (let b = -1; b <= n; b++) {
@@ -632,6 +762,7 @@ const Art = (() => {
     if (reg === "mountain") relief(c, i, j);
     if (reg === "plain") for (let k = 0; k < 46; k++) ellipse(c, x0 + rnd(k + 60) * B, y0 + rnd(k + 90) * B, 7 + rnd(k) * 12, 4 + rnd(k + 7) * 6, k % 3 ? "#7f915755" : "#adb57a44");
     if (nearWater(i, j, reg)) waterLayer(c, i, j);
+    for (const p of BRIDGES) if (p.box.x0 < (i + 1) * B + 260 && p.box.x1 > i * B - 260 && p.box.y0 < (j + 1) * B + 260 && p.box.y1 > j * B - 260) bridgeUnder(c, p, i, j); // shadows reach past the deck
     for (const p of W.PIERS) pier(c, p, i, j);
     for (const g of L.ground) groundPatch(c, g, L);
     if (reg === "airport") runway(c, i, j);

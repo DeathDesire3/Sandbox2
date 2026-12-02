@@ -70,7 +70,12 @@ const MapData = {
   // Each road runs from one end to the other through control points, smoothed into a curve.
   // An end is a grid node [x, y], a junction name from `junctions`, or "belt:<name>" for a junction
   // on the Sundown Beltway (which is generated with the city). Class 1 = road, 2 = main road, 3 = highway.
-  junctions: { airE: [229, 47], mesaJ: [213, 104], mesaFar: [244, 124] },
+  junctions: {
+    airE: [229, 47], mesaJ: [213, 104], mesaFar: [244, 124],
+    // the link to Marina City
+    redrockJ: [257.5, 112.5], tunnelW: [273.5, 110.5], tunnelE: [296.6, 112], bridgeE: [313.8, 114.2],
+    causewayE: [314.2, 170.4], causewayW: [296.4, 170]
+  },
   roads: [
     { name: "Route 1", cls: 3, from: "belt:rampW88", via: [[56, 88], [47, 84], [38, 76], [30, 69]], to: [24, 66] },
     { name: "Route 9", cls: 3, from: "belt:rampE88", via: [[201, 89], [205, 92.5]], to: [208, 94] },
@@ -83,12 +88,34 @@ const MapData = {
     { name: "Mesa Road", cls: 1, from: "mesaJ", via: [[220, 104], [226, 104.2], [233, 108], [239.5, 115]], to: "mesaFar" },
     { name: "Mesa Road", cls: 1, from: "mesaFar", via: [[247, 133], [246, 145], [238, 155], [224, 161.5], [210, 160]], to: "belt:rampE152" }
   ],
+  // The link from Sundown County to Marina City. These are laid after Palm City's own streets, so adding
+  // them doesn't renumber anything older. `kind`: "tunnel" runs under the ground (hidden from above, lit
+  // inside), "bridge" is the cable-stayed Strait Bridge, "causeway" is a low road on rocks across the water.
+  links: [
+    { name: "Sundown–Marina Expressway", cls: 3, from: "belt:rampE120", via: [[203, 121.1], [212, 120.3], [222, 119.7], [232, 120.1], [239.6, 121.9]], to: "mesaFar" },
+    { name: "Sundown–Marina Expressway", cls: 3, from: "mesaFar", via: [[249.5, 119.6], [254, 115.2]], to: "redrockJ" },
+    { name: "Sundown–Marina Expressway", cls: 3, from: "redrockJ", via: [[262, 111.4], [268, 110.7]], to: "tunnelW" },
+    { name: "Redrock Tunnel", cls: 3, kind: "tunnel", from: "tunnelW", via: [[280, 110.8], [287, 111.3], [292.5, 111.7]], to: "tunnelE" },
+    { name: "Strait Bridge", cls: 3, kind: "bridge", from: "tunnelE", via: [[302.5, 112.7], [308.5, 113.5]], to: "bridgeE" },
+    { name: "West Coast Highway", cls: 2, from: "bridgeE", via: [[316, 120], [316.7, 132], [316.5, 145], [316.1, 157], [315.5, 165]], to: "causewayE" },
+    { name: "Strait Causeway", cls: 1, kind: "causeway", from: "causewayE", via: [[308, 170.3], [302, 170.1]], to: "causewayW" },
+    { name: "Coast Road", cls: 1, from: "causewayW", via: [[290, 169.8], [282, 169.5], [274.5, 168.7], [267.5, 165.8], [263, 160.5], [260.3, 151], [259.2, 139], [258.6, 127], [258.2, 119]], to: "redrockJ" }
+  ],
+  // overhead direction signs on the roads: [x, y, text]; they turn to face along the road beneath them
+  signs: [
+    [206, 120.8, "MARINA CITY  ·  REDROCK TUNNEL"],
+    [252.2, 117.3, "MARINA CITY  ·  COAST ROAD"],
+    [266, 110.9, "REDROCK TUNNEL  ·  STRAIT BRIDGE"],
+    [314.6, 117.5, "WELCOME TO MARINA CITY"],
+    [306, 170.2, "STRAIT CAUSEWAY"]
+  ],
 
   // ---------------------------------------------------------------- labels on the county map
   labels: [
     ["PINEWOOD FOREST", 34, 46], ["PALM CITY", 118, 66], ["REDROCK DESERT", 222, 80], ["SUNDOWN BAY", 150, 186], ["PINECREST", 19, 58],
     ["DUSTWATER", 213, 90], ["AIRFIELD", 214, 38], ["REDROCK RANGE", 281, 48], ["THE STRAIT", 305, 14], ["MARINA PLAIN", 378, 60],
-    ["MARINA CITY", 378, 140], ["(coming soon)", 378, 146], ["EAST COAST", 378, 197]
+    ["MARINA CITY", 378, 140], ["(coming soon)", 378, 146], ["EAST COAST", 378, 197],
+    ["REDROCK TUNNEL", 285, 107], ["STRAIT BRIDGE", 305, 117], ["CAUSEWAY", 305, 166], ["COAST ROAD", 254, 138]
   ]
 };
 if (typeof module !== "undefined") module.exports = MapData;
