@@ -1,49 +1,273 @@
-# Sundown County
+# Sundown County — Design v2
 
-## Game direction
+An original, top-down, single-player open-world sandbox in the spirit of the classic crime-sandbox games. No story and no mission chain. You spawn outside a motel with some cash and a car, and everything is optional: drive, race, shoot, get chased, shop, buy cars and houses, explore the forest and desert.
 
-Build an original top-down, single-player browser sandbox. The player starts on a downtown sidewalk beside a free coupe with cash in their pocket. Walking, taking a car, buying clothes, racing and exploring are all available from the start. No storyline or mandatory mission chain. Use original names, graphics and routes.
+All names, art and routes are original. Everything is generated in code: no asset downloads and no build step. Open `index.html`, or serve the folder, and play.
 
-## World contract
+---
 
-The county is 192 × 144 blocks. At 320 world units per block it extends 61,440 × 46,080 units. Central urban streets occupy a continuous rectangle 110 blocks wide and 84 blocks deep. The northwest and western hinterland is forest; the east and southeast open into desert. Paved corridors connect all three regions. At a coupe's target top speed of about 400 units per second, crossing the entire county takes over two and a half minutes even on a straight road. A world map with named destinations makes that distance optional.
+## 1. Review of the v1 build (Codex)
 
-Generate blocks deterministically from their coordinates. Stream only the camera neighborhood. Derive roads, building collisions and the atlas from the same world definitions. Vary roof plans, sidewalks, parking, trees, scrub and district colors. Give the downtown starting block a recognizable motor court and visible car.
+**Keep**
+- Deterministic, streamed block world. Cached 320×320 tiles. Pure-JS modules with no build.
+- The faded pixel-art palette: warm concrete, palms, turquoise pools and readable shop signs.
+- Headless simulation that runs in Node for tests. Local saves with recoverable failures.
+- County map with waypoints and fast travel. The time-trial and freight concepts.
 
-## Playable systems
+**Problems this version fixes**
+| Area | v1 | v2 target |
+| --- | --- | --- |
+| City layout | Every block is the same size on a perfect grid, with about 8 repeated block templates | Avenues and streets, 2×2 superblocks, downtown towers, a river with bridges, a beach and ocean, districts with their own look |
+| Traffic | Ghost cars computed from a formula. They pass through each other and you, and never stop | Physical cars that follow lanes, stop at traffic lights and behind other cars, turn at junctions, crash and can be carjacked |
+| Pedestrians | Fixed back-and-forth tracks | Walk the sidewalks, cross at crosswalks, flee gunfire, can be hit, drop cash, some fight back |
+| Guns | One "sidearm" whose bullets hit nothing. The range is a button-clicking minigame | 7 weapons with ammo, hitscan bullets, tracers, explosives, melee, aiming, drive-by |
+| Police | 1 star max. One car that fines you $90 on touch | 5-star wanted level. Patrol cars that chase and ram, cops on foot who arrest or shoot, helicopter at 4★+, BUSTED / WASTED |
+| Vehicles | 3 models, no damage | 14 models (compact to semi truck, bike, bus, police). Drift handling, damage, smoke, fire, explosions |
+| Shops | 3 shirts, 2 accessories, 6 paint colours, dealer replaces your only car | Outfit slots (hat, glasses, top, pants, shoes, extra) with a live preview. Paint, two-tone liveries and neon. Respray clears your wanted level. 3 dealers, an owned-car garage, buyable properties |
+| Races | 4-gate squares, ghost pace car, camera nudge as "cutscene" | Race circles with a letterbox flyover cutscene, title card and start-light countdown. 3 AI rivals, positions, laps. 9 routes in the city, forest, desert and airport |
+| Presentation | Header bar eats the screen. Square radar. No day/night or sound | Fullscreen view, speed-based zoom, circular radar with GPS line, day/night lighting with headlights and street lamps, synthesized sound, touch joystick |
 
-- Walk, sprint, enter or leave nearby cars and drive with arcade steering, braking, reverse and handbrake. Include street traffic and pedestrians.
-- Show HP, cash, a local minimap, current district and contextual controls. Crashes can cost HP. Recover at a clinic after a knockout.
-- Let the player enter marked circles to trigger optional checkpoint time trials. Preview the route with a short camera sequence, count down, guide the driver to the next gate and pay out on a successful finish. Provide a loaner when starting on foot.
-- Place a clothing and accessory shop, an arcade gun store with a target activity, a respray bay and a car dealer in the world. Preview or choose products, charge only on successful purchases, and show changes on the character or vehicle.
-- Make the map navigable. Mark venues and race starts, support setting a waypoint, and let the player travel directly to named places when free roaming.
-- Save money, outfit, equipment, personal vehicle, position and race records locally. Treat browser storage failures as recoverable.
+---
 
-## Presentation and controls
+## 2. World
 
-Use a directly playable canvas view, sun-faded concrete, warm sand, turquoise glass, roadside lettering and crisp shadows. The interface should feel like a county road atlas with rust-red accents, readable signs and a live district map. Support desktop keyboard controls and touch. Use generated geometry so the game runs without an asset download or build step.
+**Scale.** 448 × 210 blocks of 320 units = **143,360 × 67,200 units**. Until v1.10 the county was 256 × 192; it grew east (and a little south) to make room for a second city. Palm City alone is **120 × 128 blocks** (15,360 blocks), bigger than the whole v1 city. The map's fast travel keeps the size optional.
 
-## Implementation order
+**The map file.** `game/mapdata.js` describes the county as data: its size, the coast, the river, lake and pier, extra water bodies (the Strait), terrain regions (polygons, or mountain ridges), the towns and airfield, the country roads and the map labels. `world.js` reads it. Palm City's streets (the grid, suburbs, plazas, Boon Lay Way, the Beltway) are still generated by code in `world.js`, with fixed parameters, so the city looks the same on every device. New places are added by editing the map file.
 
-1. Commit this design to the repository before writing game code.
-2. Build the shared world model, named destinations, race routes and road-facing services.
-3. Implement rendering, traversal, vehicle interactions, shops, progression, races and saves.
-4. Test a fresh start, world scale and connectivity, race transitions, purchases and save reloads. Document launch commands, controls and the next extension points.
+The `legacy` size (256 × 192) in the map file keeps randomly scattered things (hidden packages, pickups) inside the original county, so growing the map didn't move anything that was already there. A fingerprint check (regions, water, streets, roads, venues, lots, packages, pickups, races, turf) confirmed the original county is identical after the rework.
 
-## Future work
+```
+ col: 0        70                        ~152       190       256   ~285  298-311        448
+row 0 ┌────────────── PINEWOOD FOREST ──────┊─────┐ REDROCK DESERT ──┬─/\/\─┬≈≈≈≈≈≈┬──────────────┐
+      │   lake ◯                            ┊river│        ✈ airport │REDROCK│  THE │ MARINA PLAIN │
+   40 │          ┌──────── PALM CITY ───────┊─────┐                  │ RANGE │STRAIT│ (new towns,  │
+      │ Pinecrest│ North Terrace            ┊     │                  │(peaks,│      │  stage 3)    │
+      │  (town)  │ Old West │ Midtown│Downtown┊ East│     Dustwater    │ crags)│      │ MARINA CITY  │
+      │          │   End    │ Palm District  ┊Foundry      (town)    │       │      │ (stage 3)    │
+  168 │          └─ Southbank ── Ocean Drive ┊─────┘                  └───────┘      │              │
+      │~~~~~~~~~~~~~~~~~~~ beach / pier ~~~~~┊~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~│  East Coast  │
+  ~200│                           OCEAN                                             ~~~~~~~~~~~~~~~~~│
+  210 └──────────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
-Expand vehicle handling classes, add more authored landmarks between towns, optional delivery jobs, rival racers and garages for multiple owned cars. Keep activities independent so players can ignore any of them.
+**Regions** (block coordinates, `World.region(i, j)`):
+- **City.** Bounding box `x 62–198, y 32–168`, but the real outline is `cityShape()`: a lumpy, noise-shaped blob (~12,000 blocks) that widens along the coast in the south. Streets exist only next to city blocks, so the edge is ragged. Districts: North Terrace (villas, gardens), Old West End (shops, row houses), Midtown (apartments), Downtown (towers, plazas), Palm District (motels, start area), East Foundry (industry, docks, east of the river) and Southbank (resort strip on the beach).
+- **Towns.** Pinecrest (forest, `14–24 × 60–70`) and Dustwater (desert, `208–218 × 92–102`), each with services.
+- **Airport** `198–230 × 40–56`. Open tarmac with runways and hangars, plus a drag strip.
+- **Forest** to the west and north, with a lake. **Desert** to the east and south-east, with mesas and stunt ramps. The boundary is a wavy diagonal.
+- **Water.** A river runs north to south through the forest and the east side of the city into the ocean. Its smooth centre is `riverX(y)`. The ocean fills the south edge, with a beach band above it; east of the Strait the shore sits about 27 blocks further south (`coast.shift` in the map file). Water is a solid barrier for people and cars. Bridges and the pier are the only ways across. (Swimming and sinking cars are on the roadmap.)
+- **Redrock Range** (`mountain`, x ≈ 264–300). A ridge described in the map file by its spine and widths. `World.elev(x, y)` gives the ground height (0–1): highest along the spine, broken into massifs, ridgelines and saddles by value noise, falling to nothing at the edges and the south end. High ground gets rock outcrops ("crags", solid, with shadows that grow with height); the surface is `rock`, which slows cars (off-roaders less). The ground is drawn as shaded relief with contour lines; the maps show it the same way.
+- **The Strait** (x ≈ 298–311). A water polygon from the north edge into the sea. It cuts the county in two: until the Strait Bridge is built (stage 2), only a helicopter can cross.
+- **Marina Plain** (`plain`, x ≥ 311). Open grassland with trees and the odd farm, and the East Coast beach. Marina City and the Northern New Towns will be built here (`reserved` in the map file).
+- **The link** (v1.12, `links` in the map file). The 6-lane **Sundown–Marina Expressway** leaves the Beltway at the E120 interchange, runs east inside the Mesa Road loop, crosses Mesa Road at the Mesa Far junction and reaches **Redrock Junction** (257, 112). From there it dives into the **Redrock Tunnel** (x 273–297) and comes out on a cliff straight onto the cable-stayed **Strait Bridge**. On the east bank the **West Coast Highway** runs south along the shore to the **Strait Causeway**, a low road on boulders across the water, and the **Coast Road** climbs back along the foothills to Redrock Junction. That makes a loop, so traffic never meets a dead end. Green gantry signs (`signs` in the map file) point the way.
+  - **Tunnels.** A road with `kind: "tunnel"` runs underground. From above you see the mountain (crags may stand over it) and a portal in a rock face at each end; cars deep inside are hidden. Inside, the scene draws the lit bore over the map, hides everything outside it, darkens the rest and lets daylight in at the nearer portal. `World.tunnelAt(x, y)` gives the tunnel, the distance from its centre line and the depth from the nearest portal. Collision inside counts only the tunnel walls.
+  - **Bridges.** `kind: "bridge"` draws a deck with railings, lamp posts, H-shaped pylons and cable fans whose shadows fall on the water. `kind: "causeway"` sits on a bank of boulders. Water under any road is passable, so both work as crossings without special physics.
+  - **Marina City** (v1.13, `marina` in the map file). A second city inspired by Singapore's city centre, 120 × 100 blocks east of the Strait, written in local coordinates from `origin` (318, 96).
+    - **Water:** Marina Bay, the River (a `channel`: a smoothed centre line and a half width) from the Strait into the bay, the Kallang Basin, and the Eastern Bay (`eastSea`), which with the Strait makes the eastern land an island.
+    - **Districts:** 13 polygons (Orchard, Civic District, Bugis, Little India, Marina Centre, Raffles Place, Chinatown, Tanjong Pagar, Marina South, Tiong Bahru, River Valley, Newton, Keppel Harbour). Each has a building `style`, a map `color` and its own street `grid` [angle°, spacing]. Ground between the polygons goes to the nearest district (a half-block raster, flood-filled). `World.cityDistrict` returns the Marina district for Marina cells.
+    - **Roads are drawn as lines** (`roads`): the PIE, ECP, MCE, AYE and CTE expressways, the main roads (Orchard Road, Bras Basah, North/South Bridge Road, Shenton Way, Nicoll Highway and more), plus each district's grid. The builder in world.js finds every crossing and every end that lands on another road, merges crossings closer than ¾ block into one junction (placed at the most important crossing, so main roads run straight), splits the lines into roads, trims short loose ends (longer ones become dead ends), and drops anything that can't be reached from the county. Streets keep clear of expressways and water, and don't run alongside a main road. Junctions where three or more roads meet, at least two of them main roads, get traffic lights; `roundabouts` become fountain roundabouts; `named` gives stable names to chosen junctions (the Strait Run uses `wchNorth`/`wchSouth`). Bridges and tunnels only join at their ends: Benjamin Sheares Bridge, Merdeka Bridge, and the Marina Coastal Tunnel under the bay mouth (city tunnels get concrete portals instead of a rock face).
+    - **Blocks** (`marinaLot`): buildings line each road on both sides, turned square to it with their front to the street, sized from the road itself so a block edge cuts them the same way from either side; then the back of the block fills in on a lattice squared to the district's grid, the same across every block, so rows line up. Styles: `shophouse` terraces, `tower`, `mall`, `hotel`, `civic` colonial buildings on lawns, `garden`, `hdb` slab blocks, `condo` towers with pools, `port` sheds and containers. A turned building keeps an axis-aligned box (`x, y, w, h`) for rough uses, plus `cx, cy, lw, lh, rot`; collision tests the turned rectangle, and placement measures the exact distance from the rectangle to every nearby road.
+    - **People:** where there are no grid street corners (Marina, the curved suburbs), pedestrians walk the pavement along any road and pick a new road at each junction.
+    - **Blocks are laid out over 4×4-block areas** (`marinaChunk`), so big buildings aren't squeezed into one 320-unit block: each building stays inside its area (with room for its shadow), then is filed under every block it touches. An area takes ~6 ms to build the first time one of its blocks is needed.
+    - **Landmarks** (v1.14, `landmarks` in the map file): The Padang, City Hall and the old Supreme Court, the Grand Colonial Hotel, the Tide Fountain (an original statue at the river mouth), the Esplanade Theatres, the Bay Flyer, the Marina Convention Centre, Bayfront Sands (three towers under a sky park, with the podium and casino), Supertree Gardens, Bugis Street Market, Kampong Glam Mosque, the Jade Lantern Temple, Lantern Street Hawker Centre (serves hawker food), Clarke Quay, Boat Quay, Fort Canning Hill, Raffles Place (the tallest towers) and the Botanic Gardens; the Helix Bridge and the Bay Barrage are walkways over the water. Each has a centre, size and angle; its footprint keeps the street grid out, and `landmarkParts` builds it from turned buildings, ground shapes (turned rectangles and ellipses, drawn under any water) and props, filed under every block they touch. Lit parts (`glow`) shine at night. Each landmark is a map place (Sights) with its marker at the entrance on the nearest ordinary street.
+    - **Services** (v1.15, `kind: "venue"` landmarks): each names the main road it should `face` and a point it should be `near`. The world finds the nearest point on that road, sets the building beside it square to the street with its front to the road, and puts the marker on the sidewalk. A venue with `bay` or `floor` gets a spray bay, show floor or garage between the building and the street; `garageSpot` uses that spot and angle for cars you buy, retrieve or respray. The 12: Marina General Hospital (with helipad), Central Police Division, the FBI Field Office, Orchard Gate mall (7 tenants), Raffles Armoury, Kallang Customs, Marina Motors (luxury), Marina 24/7, Ah Seng Kopitiam, Haji Lane Threads, Marina Bay Residences ($90,000) and a Tiong Bahru flat ($28,000). Respawn picks the nearest hospital or police station, so dying in Marina City wakes you up there.
+  - **Keeping the old county the same.** Link roads are laid after all of Palm City's generated roads, so older roads keep their numbers. Hidden packages and pickups are only scattered beside the original roads (`LEGACY_POLYS`); one package that ended up on the new expressway was moved to the nearest clear spot. Races from before the link route only over the original roads (`newRoads: true` lets a race use the new ones).
 
-## Playable milestone
+**Roads** come in two kinds.
+- **City and town grid.** Axis-aligned streets on block boundaries. `vroad(i, j)` and `hroad(i, j)` return 0 for none, 1 for a street (half-width 30) or 2 for an avenue (half-width 46). Avenues run every 8 blocks. The city is cut into 2×2 cells, and each cell can merge into one 2×2 lot, two 2×1 or 1×2 lots, or a single 2×1 or 1×2 lot. Merging removes streets, so blocks vary in size and many junctions are T-junctions.
+- **Curved roads.** Catmull-Rom splines between graph nodes (`World.polys`). Classes: 1 country road, 2 ramp or boulevard, 3 expressway (6 lanes, half-width 54, concrete median).
+  - **Sundown Beltway:** traced about 5 blocks outside the city outline (sampled by angle, smoothed and pushed clear of streets). It runs from the west end of Ocean Drive to the east end, with ramps into 11 avenues and a bridge over the river. Its junctions are generated, and other roads join it by name (`JN("rampW88")`, `JN("beltNW")` and so on).
+  - **Interchanges:** each ramp is a Y — two one-lane "Beltway exit" slip roads leave the Beltway 3 nodes either side of the junction, merge at a fork node 3 blocks inward, and a 4-lane "Beltway ramp" carries on to the avenue.
+  - **Roundabouts:** about 16 avenue × avenue crossings (hashed, never on race nodes, ramp ends, venues or suburbs) become roundabouts: radius 64 asphalt, a radius 24 planted island (solid), give-way dashes, no traffic lights. Traffic circles anticlockwise and exits on the lane it wants.
+  - **Non-grid zones** (`ZONES`, avenue-aligned rectangles placed clear of races, venues, ramps and water; their inner grid lines are removed):
+    - *Suburbs* (Hillcrest Heights, Terrace Hills, Coral Gardens, Mesa Vista, Westbrook, Eastgate Park, Ridgeview): winding streets meet at a mini-roundabout, and each arm has a cul-de-sac ("… Court") with a turning bulb where cars U-turn. Lots are scattered houses on one lawn. Traffic: 9 cars.
+    - *Circus plaza* (Midtown Circus): 8 streets (4 straight avenues, 4 pinwheel diagonals) meet at a radius-104 roundabout around a fountain park. Traffic: 12 cars.
+    - *Tilted-grid estate* (Tannery Works, inspired by Kallang / Geylang Bahru): streets on a lattice rotated ~34°, with Kallang Way (4 lanes) as its spine. Ways out run along each street to the nearest avenue node, so diagonals meet the grid with a bend. About 30% of cross lanes are knocked out and half of those leave dead-end lanes with turning bulbs. A straight canal (`CANAL`, part of `water()`) runs through it with bridges. Lots are warehouses, containers and factories.
+    - *Old towns* (Old Harbor; Marina Quarter has no mini-roundabouts): a 5×3 warped lattice of free junctions joined by crooked lanes (Market Street, Cobble Lane…). About 30% of links are knocked out (each junction keeps ≥2 ways out), giving T-junctions and odd-shaped blocks; 4-way junctions become mini-roundabouts. Lots are packed terraced shops and houses.
+    - Free-junction roundabouts are `miniRb` entries `{ key, x, y, r, isl }`; cars stop queuing lane points at the circle's edge, then circle anticlockwise at radius (r + isl) / 2.
+  - **Boon Lay Way** (inspired by the Singapore road): a 6-lane arterial with a planted median, 116 blocks long. It curves from the west Beltway ramp (g78,120) to the east one (g190,120): past the Palm Strip and St. Clare Hospital, over the river, through East Foundry. Grid lines inside its corridor (`artMask`, blocks within 0.65 of the curve) are removed. Each crossing avenue meets it at a junction with traffic lights (`signals`: main road 11 s green, side road 9 s, 2 s amber; cars queue a stop point 84 units out and brake from 360 units). Traffic on it cruises about 30% faster than on city streets, and prefers going straight.
+  - **Junction mix:** remaining grid crossings are 4-way with lights; merged blocks and the zone edges leave plenty of 3-way T-junctions.
+  - **Route 1 and Route 9:** expressways to Pinecrest and Dustwater.
+  - **Country roads:** Lakeshore Road, Timber Trail, Mesa Road, Airfield Road and Airfield Way.
+  - A curved road ends at a city/town grid node (leaving along an axis, so lanes, lights and crosswalks line up) or at a free junction.
+- Both kinds form one graph. `findPath` runs A* over grid nodes and junctions with a turn penalty, so GPS, cops and races use expressways. Traffic follows lane polylines on curved roads, slows for bends, and picks exits at junctions. Segments are spatially indexed per block (`segsAt`) for collision, rendering and spawning.
 
-The first build includes all three regions, five city districts, sixteen named destinations, three closed-course time trials, a ghost pace car, short and long courier jobs, traffic, pedestrians, a patrol, the clinic, gun store, target challenge, clothing shop, dealership and paint bay. The starter coupe parks outside Palm Motel. Races started on foot lend a car and return the player's personal vehicle to its parking place afterward.
+**Lots.** Each block belongs to a lot: 1×1, or a 2×2 superblock in the city. A lot is generated once from its coordinates and district. It holds buildings, props such as trees, lamps, benches and pools, ground patches, parked cars, and light sources, all in world coordinates. Tiles draw every lot item that overlaps them, so big lots render seamlessly. Collision uses the same lot data.
 
-The county's west-to-east span is about 2 minutes 32 seconds at the Comet GT's maximum speed before acceleration, turns or traffic. Most city blocks come from district-weighted layouts. Hand-placed destinations include Southbank Stadium, Starlite Drive-In, Terrace Gardens, East Foundry Yard, Pinewood Sawmill and Redrock Fuel.
+**Venues** (`World.places`) are fixed lots with a service, a sign and a marker on the sidewalk side. See §4.
 
-### Extension points
+---
 
-- Add venues to the places array in game/world.js. Use a stable ID for saved jobs and race records. The atlas and local radar read the same array.
-- Race gates are ordered world positions. Keep them on connected roads and end away from the entry circle. The tests drive every shipped route using accelerator, brake and steering inputs.
-- Add shop inventory and payouts in game/sim.js. New cosmetic or vehicle options also need a visible representation in game/art.js.
-- A save currently stores one active personal car. A persistent multi-car garage needs a save migration and a vehicle selection screen.
-- The next gameplay milestone is rival drivers with distinct cornering and passing behavior. The current pace car follows the route at fixed speed.
+## 3. Simulation
+
+Everything below runs headless in `game/sim.js` and `game/entities.js` and is testable in Node.
+
+### Vehicles
+- Arcade physics. Velocity is split into forward and lateral parts. Grip reduces lateral velocity, and the handbrake lowers grip so the car drifts. Steering scales with speed.
+- Cars collide with each other as two circles along the body and push each other by mass. Building contacts slide and bounce.
+- Health per model. Below 35% the car smokes. At 0 it catches fire and explodes after about 4 s (90-unit blast that chains to other cars). The wreck stays.
+- Ramps launch cars into the air. While airborne the car only follows gravity, and its shadow separates.
+
+### Traffic AI
+- Traffic spawns on road segments 700–1100 units from the player and despawns beyond 1500.
+- A car drives a lane polyline using pure pursuit. At each node it picks a random exit, only U-turning at a dead end, and turns along entry and exit points.
+- It stops for red lights at city intersections with 3+ branches. Lights are a cycle per node, offset by a hash, and are drawn as poles.
+- It brakes for cars, peds and the player ahead, and honks when blocked.
+- A hard hit or gunfire makes the driver panic and floor it, or bail out. An unstuck timer despawns stuck cars when they're off-screen.
+
+### Pedestrians
+- Peds walk between sidewalk corner points around each node and cross at crosswalks. They flee from gunfire and explosions, can be run over or shot, and drop cash.
+- 25% are "tough" and punch back. Beach peds wander on the sand.
+
+### Combat
+| Weapon | Slot | Notes |
+| --- | --- | --- |
+| Fists | 1 | Always owned. Melee with knockback |
+| Kestrel 9 pistol | 2 | Accurate semi-auto |
+| Viper SMG | 3 | Fast and sprayy. Also used for drive-bys |
+| Ranchhand shotgun | 4 | 8 pellets, short range |
+| Longhorn rifle | 5 | Long range, full-auto |
+| Thunder RPG | 6 | Explosive rocket projectile |
+| Grenades | 7 | Thrown, 2 s fuse |
+
+- Bullets are hitscan. A ray stops at buildings and hits the nearest ped or vehicle. Tracers and muzzle flash are effects only.
+- Mouse aims on foot. With the keyboard only, J fires with a soft lock-on. Touch auto-aims at the nearest target in front.
+- Body armor absorbs damage first.
+
+### Wanted level (0–5★)
+- Crimes add heat: shooting near people, hitting or killing peds, carjacking in view of a cop, hurting cops, destroying cars and robbing stores. Heat thresholds map to stars.
+- Cop cars spawn by star count (2/4/6/8/10). They chase on roads and ram from 2★. Officers get out to arrest you at 1★ and shoot from 2★. A helicopter with a searchlight joins at 4★. At 5★ the FBI joins (see Gangs).
+- Stay out of sight for `8 + 4×stars` seconds and the stars drop one at a time while they flash. A respray clears them instantly.
+- **BUSTED:** a cop holds you while you're slow or on foot. Fine of $250 per star, respawn at Central Precinct.
+- **WASTED:** HP reaches 0. $100 hospital fee, respawn at the nearest hospital.
+
+### Gangs (`game/gangs.js` for strategy, `entities.js` for behaviour)
+- **Four gangs:** JH Gang (teal, Old West End and west Midtown), Bloody Skullz (red, East Foundry and east Southbank), Young Bloods (purple, Palm District and west Southbank), and the Giorno Family (gold, Downtown and North Terrace). East Midtown is neutral.
+- **Turf:** the city is split into 8×8-block cells, each with an owner and a hold (0–100). Off-screen clashes along borders every 35–75 s chip at the hold; at 0 the cell flips. On-screen raids: when you're near a border, a rival crew of 3–4 marches on the block. Kills there move the hold (defender killed −9, raider killed +4 for the defender).
+- **Gangsters** wear gang colours (tier "gang" clothes, never sold or worn by civilians), stand in crews of 2–3 at corners, and carry pistols, SMGs and shotguns (Giorno: rifles). About 14% of traffic in a turf is gang cars in gang colours. Every 20–55 s a crew member commits a crime: a mugging, a carjacking (pulls the driver out and drives off) or shooting a bystander. Police send a two-officer patrol (state `copgang`) that shoots it out with them and arrests badly hurt gangsters. Rival gangsters fight on sight, and the shooter's gang is credited (`by: "gang:<id>"`).
+- **War on you:** heat 0–100 per gang. A kill adds 13 (lieutenant 38, leader 70; Giorno 16/45/100); hitting a member adds a little; rivals' heat drops 3 per kill. Heat cools 0.12/s (0.05/s inside their turf), and dying cuts it by 40%. War levels at 15/45/80: **1 Hostile** (members attack you in their turf), **2 At war** (a hit squad car hunts you anywhere, with drive-bys, then piles out), **3 Blood feud** (two squads, SMGs and shotguns). The HUD shows tags like "JH ●●○" under the stars.
+- **Notables:** each gang has a leader at its HQ (3 bodyguards) and two lieutenants (2 guards each), all named, with name tags in the world and bigger dots on the radar. Taking one out cuts gang strength, raises heat hard, and pays the police **Gang Unit bounty** ($5,000 leader, $2,000 lieutenant). A successor steps up after a game day (a 24-minute countdown that's saved with the game).
+- **Police Gang Unit file** (Pause → Gang file, or the map): turf size, strength, heat on you, crimes logged (murders, carjackings, robberies), members down (by you, police or rivals), arrests, turf won and lost, notables with status and bounty, and a feed of recent incidents. Off-screen crimes and arrests keep the feed going.
+- **Giorno Family (the mafia):**
+  - The police are on their payroll: no patrols respond to their crimes, and 70% of their crimes are never logged.
+  - Their bosses are protected (no bounties), and killing a soldier is a 4.2-heat crime, roughly 2★.
+  - At war level 2+, being in their turf gets a dirty cop to call you in (1★, every 150 s).
+  - Soldiers don't do street crime or raid turf; the Family rarely pushes, and its turf holds 1.6× harder.
+  - The Godfather (Don Salvatore Giorno, 4 bodyguards) moves between three spots every 6–12 minutes, never while you're nearby. The map shows only "whereabouts unknown".
+  - He orders hits on rival notables off-screen every 4–8 minutes ("found dead, police have no leads").
+  - War on you is never announced openly: there's word on the street, then disguised hitmen (random civilian clothes, no ring or radar dot until they draw at about 70 units), 1–2 at a time.
+  - At level 2+, the car you left parked for 40+ s may be rigged with a car bomb (35% when you get in): 3.6 s of speeding-up beeps, then it blows.
+  - Squads come only at a blood feud.
+  - **Money:** the **Giorno Grand Casino** in Downtown (128,90): burgundy and gold palace, red carpet, fountains, valet supercars. Inside are slots (weighted reels, ~15% house edge; pairs return the bet, triples pay 8×–100×), roulette (single zero; even-money bets or 36× on a number) and blackjack (dealer stands on 17, 3:2 naturals, double down). Max bet $1,000. Losses feed the Family's take and strength. Up $8k in a session and the pit boss watches you; up $20k and you're walked out for a game day. You can't get in while at war with the Family, or in a car. The Godfather sometimes holds court outside (4th hiding spot).
+  - **Protection rackets:** every 60–130 s while you're in Family turf, two collectors walk the sidewalk to a storefront (a sign building, a Family-turf venue, or any frontage with a name like "Rossi's Trattoria"). The owner steps out: 78% pay $150–600 (it goes to the Family's take), the rest refuse and get beaten, with a shot fired. Kill a collector to drop the envelope with his cash. Robbing a register in Family turf adds 18 heat ("That store pays the Giorno Family for protection").
+  - The Gang file lists the Family's fronts and estimated take (casino and protection).
+- **Operation High Roller** (v1.15, `sim.js` FBI section; `S.fbi` is saved). The Family launders money at **Bayfront Sands** (a casino with `house: "fbi"`: its house edge doesn't feed the Family, no war check at the door, a separate ban at +$30,000), which the FBI secretly runs. The **FBI Field Office** shows the case file (evidence %) and offers jobs:
+  - **Tail the bagman** (+34% the first two times, then +10; $2,500): his car waits in Chinatown, pulls out when you're within 520, and drives a `findPath` route to the Sands with the racer AI, following cars rather than ramming them. Within 140 for 2.5 s he makes you; beyond 1,800 for 12 s you lose him; damage him and he knows. A ring around his car reddens as he notices you.
+  - **Wire the private salon** (+33%, $3,000, once): four Family money men stand at the Sands' doors and by the salon door. Stand on foot at the door for 4 s. A money man within 240 who faces you (±50°) for 0.6 s blows it, as does a fight or 2★.
+  - **The raid** (at 100%, $25,000, once): needs no wanted level on arrival. Three Bureau SUVs and six agents (rifles, 150 HP, accurate fire) take on nine Family gunmen, with four more after 18 s. Agents alone lose, so you have to fight. Killing gunmen near the raid isn't a crime, and bought cops don't call you in during it. Success calls `Gangs.fbiRaid()`: two lieutenants arrested, strength −40, ~40% of Family turf goes neutral, and for 30 minutes (`raided()`) the Grand Casino is closed and the dirty cops are quiet.
+- **FBI at 5★:** 45% of new police units are Bureau SUVs (crew of 3, hidden grille lights). Their agents wear black suits and shades and carry rifles.
+
+### Time and lighting
+The game clock runs 1 real second = 1 game minute. Night falls from 19:30 to 06:00. Street lamps, venue signs, headlights, tail lights, neon underglow and the police searchlight light up the darkness overlay.
+
+---
+
+## 4. Activities and venues
+
+| Venue | Where | What |
+| --- | --- | --- |
+| Palm Motel | Palm District | Start safehouse: save, garage |
+| Thread Supply / Maison Vale | Palm / Downtown | Budget and luxury clothes: hat, glasses, top, pants, shoes, extra. Preview, owned items are free to re-wear |
+| Tin Can Arms / Harbor Arms / Desert Arms | Palm / East Foundry / Dustwater | Weapons, ammo, armor. Tin Can also runs the target range |
+| Sunset Customs + 3 more spray shops | Palm, East Foundry, Pinecrest, Dustwater | Drive in, the door-close cutscene plays, the car is repaired and your wanted level cleared. Primary/secondary colour, livery (stripes, two-tone, flames, checker), neon |
+| Vista Motors / Apex Autohaus / Dustwater Trucks | Palm / North Terrace / Dustwater | Buy cars. A purchase joins your garage and is delivered to the lot with a reveal cam |
+| Properties | Downtown Loft, Terrace Villa, Beach House, Forest Cabin, Desert Ranch | Buyable safehouses: respawn point, save, garage |
+| St. Clare Hospital, Pinecrest and Dustwater clinics | — | Heal, respawn after WASTED |
+| Central Precinct | Downtown | Respawn after BUSTED |
+| Marina City services | Marina City | Hospital, police division, Orchard Gate mall, Raffles Armoury, Kallang Customs, Marina Motors, a 24/7, a kopitiam, Haji Lane Threads, two flats for sale |
+| FBI Field Office | Marina City, Bras Basah Road | Operation High Roller: the Giorno case file and informant jobs |
+| Bayfront Sands casino | Marina Centre | Slots, roulette, blackjack. The FBI runs it; the Family washes money there |
+| Food: Burger Shack, Taco Loco, Dustwater Diner, marts | Around the city and towns | Each has its own menu (`Data.menus`); every item restores health (capped at 100, no buying when full). Aim a gun at the cashier to rob the register (+2★) |
+| Boon Lay / Tannery Hawker Centres | West End / by Tannery Works | Local dishes: chicken rice, nasi lemak, roti prata, satay, Hokkien mee, mee rebus, kopi, sugarcane juice |
+| Malls: Boon Lay Point, Galleria Downtown, Marina Square | West End (by Boon Lay Way) / Downtown / east of the river | Walk in (on foot, not while wanted) and walk around inside (`game/interior.js`). B1 is a food court: six hawker stalls, each selling its own dishes (chicken rice, nasi lemak, laksa, char kway teow, mala, drinks), tables with seated diners, and a FairMart supermarket. L1–L3 each have 4 shop units: real shops where you walk up to the cashier to buy (fashion, boutique, Kopi & Kaya, Boba Bliss, pharmacy, outdoor gear), and browse-only fillers. L1 has the entrance, a fountain atrium and a directory kiosk; L2 and L3 have an atrium void with glass railings. Escalators (UP/DOWN pads) link the floors, and shoppers wander about. No weapons inside. The street pauses while you're in; save, map and GPS use the door position |
+| Mosques: Masjid Al-Falah, An-Nur, Darul Aman, Al-Ikhlas, Ar-Rahman | West End, Palm, East Foundry, North Terrace, Southbank | Landmarks: white prayer hall with a domed roof, minaret, courtyard fountain and palms. Shown under Sights on the map |
+| County Dispatch | East Foundry | Freight runs, from short city hops to cross-county hauls |
+| Taxi jobs | Any taxi | Press **T** in a taxi to go on duty. Pick up fares, beat the timer |
+| Races | 9 circles | Stop in the checkered circle to start the cutscene and countdown, then race 3 rivals. Prize by place, best times saved |
+| Stunt jumps | Ramps in the desert, airport and docks | Slow-motion airtime, cash bonus the first time |
+| Hidden packages | 50 across the county | $250 each, and a reward for all 50 |
+| Cheats | Type during play | Listed in the Field guide |
+
+**Races:** Palm Strip Sprint, Downtown Circuit (2 laps), River Run (bridges), Ocean Drive Dash, Terrace Loop, Beltway Blast (expressway), Pinewood Run, Redrock Rally, Airport Drag, Boon Lay Sprint (the length of Boon Lay Way, through 12 sets of lights) and the Sundown Grand Tour (cross-county). Routes are built at load time by an A* search on the road graph with a turn penalty, from a list of via-nodes, so they always follow real roads.
+
+---
+
+## 5. Controls
+
+| Keyboard / mouse | Action |
+| --- | --- |
+| WASD / arrows | Walk, or drive: the car heads the screen direction you press (diagonals work; press away from the car to reverse) |
+| Shift | Sprint on foot |
+| Space | Handbrake |
+| F | Enter or exit a vehicle. Carjack an occupied one |
+| E | Use a shop, property or race, or rob a store |
+| Mouse + left click, or J | Aim and fire. Drive-by while in a car |
+| Q / wheel / 1–7 | Change weapon |
+| G | Throw grenade (when owned) |
+| H | Horn. In a police car: siren |
+| T (or E in a cab) | Taxi duty |
+| M | Map. Tap a destination for a GPS route |
+| C | Camera zoom |
+| Esc / P | Pause |
+
+**Touch:** a left virtual joystick (steer and throttle when driving), the car drives toward the direction you push, plus buttons for Car, Use, Fire, Weapon, Run/Handbrake and Map. Fire auto-aims.
+
+---
+
+## 6. Code layout
+
+| File | Responsibility |
+| --- | --- |
+| `game/mapdata.js` | The county as data: size, coast, water, terrain regions, towns, airfield, country roads, map labels |
+| `game/world.js` | Reads the map file; Palm City's street generator, regions, water, height, road graph and classes, lots, venues, race definitions, A* routing |
+| `game/data.js` | Vehicle models, weapons, clothing, paints and liveries, shop catalogs, properties, cheats |
+| `game/entities.js` | Vehicle physics, traffic AI, pedestrians, police, damage, explosions, projectiles |
+| `game/sim.js` | Player, input mapping, combat, wanted level, shops, garage, races, jobs, pickups, saves, the main `tick` |
+| `game/audio.js` | WebAudio synth: engine, guns, explosions, siren, UI blips |
+| `game/art.js` | Cached tile renderer plus sprites for cars, people, props and effects |
+| `game/scene.js` | Camera, world draw, lighting pass, radar, atlas |
+| `game/ui.js` | HUD, menus, shop previews, input binding, touch controls, game loop |
+| `tests/sandbox.test.cjs` | Node tests: world invariants, routes, driving, shops, saves, races, wanted |
+
+**Conventions for extending**
+- New terrain, water, town, country road, tunnel, bridge, sign, map label or Marina landmark: add it to `game/mapdata.js` (a new landmark kind also needs a case in `landmarkParts` and, for new styles, in `Art.building`). New roads go in `links` (laid after Palm City's roads); give a new race `newRoads: true` if it should use them. Don't change `legacy` or the Palm City parameters: that would move things in the existing county.
+- New venue: add it to `places` in `world.js` with a stable `id` and `service`. Inventory goes in `data.js`. Saves key everything by `id`.
+- New vehicle: add it to `Data.vehicles` with physical stats, then a body style in `Art.car`.
+- New race: add it to `races` with via-nodes. A test checks that every route resolves on the road graph and that an AI driver can finish it.
+- Keep `sim.js` and `entities.js` free of DOM access so tests can run them.
+- The save is versioned (`v: 2`). Bump it and migrate when the shape changes.
+
+---
+
+## 6b. Reliability and debugging
+
+- The frame loop schedules the next frame first and runs tick, draw, HUD and audio each inside a guard, so one error can't freeze the game. Errors go to the log and show a toast at most every 15 s.
+- `game/log.js` keeps the last 400 lines in localStorage: session start (version, device), deaths with their cause, respawns, shops, purchases, mall visits, races, wanted changes, mode changes, notices, a state snapshot every 30 s, and every error with its stack. Pause → Bug report shows it with Copy/Share. Nothing leaves the device unless the player shares it.
+- On WASTED/BUSTED a **Respawn now** button appears (auto-respawn after 3.4 s). A watchdog forces a respawn if you've been dead for 9 s.
+
+## 7. Status
+
+v2 is implemented as described above, through v1.15 (Marina City's services and the FBI). All 28 Node tests pass. They cover world invariants, the map file, the link roads, Marina City's streets, landmarks and services, routes, driving, traffic flow, shops and saves, wanted level and respawn, three full races, stunt jumps, cheats, carjacking and taxi jobs, malls, the gangs and the Giorno Family, the casino, and Operation High Roller from the first tail to the raid.
+
+Traffic tuning notes: lanes keep to the driver's side through junctions. Deadlocks are broken by nudging past cross-traffic and swerving around wrecks. Cars stuck for more than 14 s are removed when off-screen.
+
+## 8. Roadmap
+
+1. Swimming, boats and cars that sink in water.
+2. Interiors: walk into shops and the safehouse.
+3. Gang territories with turf wars in East Foundry and the West End.
+4. A flyable plane at the airfield.
+5. More side jobs: paramedic, firefighter, vigilante, ambulance and fire trucks.
+6. A radio with procedural stations.
+7. Weather: rain in the city and forest, sandstorms in the desert.
