@@ -301,3 +301,18 @@ test("you can walk into a mall, shop at a counter, ride the escalators and walk 
   assert.ok(Math.hypot(game.p.x - mall.x, game.p.y - mall.y) < 200, "back on the street by the door");
   assert.equal(world.blocked(game.p.x, game.p.y, 5), false);
 });
+
+test("a fatal crash in a car leads to WASTED and a respawn (used to freeze the game)", () => {
+  const { game, ent, step } = start();
+  for (const model of ["stallion", "bike"]) {
+    const v = ent.spawnVehicle(model, game.p.x + 40, game.p.y, 0);
+    game.p.x = v.x; game.p.y = v.y; game.p.car = v; v.driver = "player"; game.p.hp = 2;
+    game.crashHurt(400);
+    assert.equal(game.p.dead, true, model + " crash was fatal");
+    assert.equal(game.p.car, null);
+    game.respawnNow();
+    assert.equal(game.p.dead, false, "respawn button works");
+    step(10);
+    assert.equal(game.p.hp, 100);
+  }
+});

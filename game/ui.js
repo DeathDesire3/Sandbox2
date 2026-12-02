@@ -49,6 +49,8 @@
   ev("go", () => Sfx.count(0));
   ev("enter", v => { const n = $("#vehName"); n.textContent = v.M.name; n.classList.add("on"); clearTimeout(vehT); vehT = setTimeout(() => n.classList.remove("on"), 2600); });
   ev("wasted", () => stage.classList.add("dead"));
+  $("#respawnBtn").addEventListener("click", e => { e.stopPropagation(); buzz(20); G.respawnNow(); });
+  $("#respawnBtn").addEventListener("pointerdown", e => e.stopPropagation());
   ev("busted", () => stage.classList.add("dead"));
   ev("weapon", () => drawWeapon(true));
   ev("wanted", lvl => { if (lvl) Sfx.tone(300 + lvl * 80, .25, "square", .05); });
@@ -131,6 +133,23 @@
   ev("shop", v => shopMenu(v));
   ev("purchase", () => { if (G.mode === "shop" && G.S.venue) shopMenu(G.S.venue, true); });
 
+  function bugMenu() { // the debug log, to copy and paste to the developer
+    if (typeof Log === "undefined") return;
+    Log.event("REPORT", "opened bug report @ " + G.snap());
+    const text = Log.text();
+    const sheet = frame("Bug report", "DEBUG LOG · " + Log.count() + " LINES", "<p>Something weird happen? Copy this log and paste it into the chat. It lists recent events (deaths, shops, races, errors) with times and places. Nothing is sent anywhere by itself.</p>" +
+      '<textarea id="logText" readonly spellcheck="false" style="width:100%;height:42vh;font:11px/1.35 monospace;background:#151b18;color:#d9e6dc;border:1px solid #f6ebd133;border-radius:8px;padding:8px;white-space:pre"></textarea>' +
+      '<div class="actions"><button class="btn primary" id="copyLog">Copy log</button>' + (navigator.share ? '<button class="btn" id="shareLog">Share</button>' : "") + '<button class="btn" id="clearLog">Clear</button><button class="btn" id="backPause">Back</button></div>', true);
+    const ta = sheet.querySelector("#logText");
+    ta.value = text; ta.scrollTop = ta.scrollHeight;
+    sheet.querySelector("#copyLog").onclick = async () => {
+      try { await navigator.clipboard.writeText(text); toast("Log copied — paste it in the chat"); }
+      catch { ta.focus(); ta.select(); try { document.execCommand("copy"); toast("Log copied"); } catch { toast("Select the text and copy it"); } }
+    };
+    if (sheet.querySelector("#shareLog")) sheet.querySelector("#shareLog").onclick = () => navigator.share({ title: "Sundown County log", text }).catch(() => {});
+    sheet.querySelector("#clearLog").onclick = () => { Log.clear(); bugMenu(); };
+    sheet.querySelector("#backPause").onclick = () => pauseMenu();
+  }
   function pauseMenu() {
     const S = G.S, st = S.stats;
     const sheet = frame("Paused", "SUNDOWN COUNTY · " + (document.getElementById("ver")?.textContent || ""), '<div class="statsgrid">' +
@@ -143,11 +162,12 @@
       (body.classList.contains("touch") ? '<button class="btn" id="hapBtn">Vibration: ' + (haptics ? "On" : "Off") + "</button>" : "") +
       (canFull && !standalone ? '<button class="btn" id="fullBtn2">' + (isFull() ? "Exit fullscreen" : "Fullscreen") + "</button>" : "") +
       (installPrompt ? '<button class="btn" id="installBtn">Install app</button>' : "") +
-      '<button class="btn danger" id="reset">New game</button></div><h3>Cheat code</h3><form id="cheatForm" class="cheatrow"><input id="cheatIn" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Type a cheat…" maxlength="14"><button class="btn" type="submit">Enter</button></form><p class="small">Codes are listed in the Field guide.</p>');
+      '<button class="btn" id="bugBtn">Bug report</button><button class="btn danger" id="reset">New game</button></div><h3>Cheat code</h3><form id="cheatForm" class="cheatrow"><input id="cheatIn" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Type a cheat…" maxlength="14"><button class="btn" type="submit">Enter</button></form><p class="small">Codes are listed in the Field guide.</p>');
     sheet.querySelector("#resume").onclick = () => view("play");
     sheet.querySelector("#openmap").onclick = () => view("map");
     sheet.querySelector("#handbook").onclick = () => view("guide");
     sheet.querySelector("#zoomBtn").onclick = () => { cycleZoom(); pauseMenu(); };
+    sheet.querySelector("#bugBtn").onclick = () => bugMenu();
     if (sheet.querySelector("#hapBtn")) sheet.querySelector("#hapBtn").onclick = () => { haptics = !haptics; store.set("sundown-haptics", haptics ? "1" : "0"); buzz(40); pauseMenu(); };
     if (sheet.querySelector("#fullBtn2")) sheet.querySelector("#fullBtn2").onclick = () => { isFull() ? exitFull() : goFull(); setTimeout(pauseMenu, 300); };
     if (sheet.querySelector("#installBtn")) sheet.querySelector("#installBtn").onclick = async () => { try { installPrompt.prompt(); await installPrompt.userChoice; } catch { /* dismissed */ } installPrompt = null; pauseMenu(); };
@@ -579,6 +599,13 @@
     const sp = $("#speedo");
     sp.hidden = !p.car;
     if (p.car) sp.querySelector("b").textContent = Math.round(E.speedOf(p.car) * .45);
+    // respawn button on WASTED / BUSTED
+    const rb = $("#respawnBtn");
+    if (rb) {
+      const show = p.dead && S.deathT > .6;
+      rb.hidden = !show;
+      if (show) { const left = Math.max(0, Math.ceil(3.4 - S.deathT)), lbl = "Respawn now" + (left ? " · " + left : ""); if (rb.textContent !== lbl) rb.textContent = lbl; }
+    }
     // prompt
     const touch = body.classList.contains("touch"), key = (k, label) => touch ? '<span class="kbd">' + label + "</span>" : "<kbd>" + k + "</kbd>";
     let html = "";
@@ -635,23 +662,33 @@
     const w = innerWidth, h = innerHeight;
     G.S.zoomPref = W.clamp(Math.min(w, h) / 760, .5, 1.05) * [1, .72, 1.3][zoomMode];
   }
+  let errToastT = 0;
+  const safe = (where, fn) => { // one bad frame must never freeze the game: log it and keep going
+    try { fn(); } catch (e) {
+      if (typeof Log !== "undefined") Log.error(where, e);
+      if (performance.now() - errToastT > 15000) { errToastT = performance.now(); toast("Something glitched — the game kept going. Pause → Bug report to copy the log."); }
+    }
+  };
   function loop(now) {
+    requestAnimationFrame(loop);
     const dt = Math.min(.05, (now - last) / 1000 || 0);
     last = now;
     zoomPref();
-    if (G.mode === "play") { updateAim(); G.tick(dt); }
-    if (G.mode === "play" || !drawn) { Scene.draw(G.elapsed); Scene.drawRadar(G.elapsed); drawn = true; }
+    if (G.mode === "play") safe("tick", () => { updateAim(); G.tick(dt); });
+    if (G.mode === "play" || !drawn) { safe("draw", () => Scene.draw(G.elapsed)); safe("radar", () => Scene.drawRadar(G.elapsed)); drawn = true; }
     if (G.mode !== "play") drawn = true;
-    if (G.mode === "range") { const left = Math.ceil((rangeEnd - now) / 1000); if (left <= 0) G.rangeReward(hits); else txt("rangeTime", left + "s"); }
-    hud(dt);
-    quality(dt);
-    Sfx.update(G);
-    requestAnimationFrame(loop);
+    if (G.mode === "range") safe("range", () => { const left = Math.ceil((rangeEnd - now) / 1000); if (left <= 0) G.rangeReward(hits); else txt("rangeTime", left + "s"); });
+    safe("hud", () => hud(dt));
+    safe("quality", () => quality(dt));
+    safe("audio", () => Sfx.update(G));
+    // watchdog: dead for too long means something went wrong, so respawn anyway
+    if (G.p.dead && G.S.deathT > 9) { if (typeof Log !== "undefined") Log.event("WATCH", "forced respawn after " + G.S.deathT.toFixed(1) + "s"); safe("respawn", () => G.respawnNow()); }
   }
   window.addEventListener("resize", () => { if (G.mode === "map" && mapState) { const ca = $("#atlas"); if (ca) { ca.width = ca.clientWidth; ca.height = ca.clientHeight; Scene.map(ca.getContext("2d"), ca.width, ca.height, mapState.cx, mapState.cy, mapState.units, mapState.sel, G.elapsed); } } });
   // warm up the tiles around the player, then show the start button
   function begin(sound) {
     if (started) return;
+    if (typeof Log !== "undefined") Log.session((document.getElementById("ver")?.textContent || "").replace(/^v/, ""));
     started = true;
     const touch = body.classList.contains("touch");
     if (touch && canFull && !standalone) goFull();

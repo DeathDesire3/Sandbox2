@@ -198,6 +198,12 @@ The game clock runs 1 real second = 1 game minute. Night falls from 19:30 to 06:
 
 ---
 
+## 6b. Reliability and debugging
+
+- The frame loop schedules the next frame first and runs tick, draw, HUD and audio each inside a guard, so one error can't freeze the game. Errors go to the log and show a toast at most every 15 s.
+- `game/log.js` keeps the last 400 lines in localStorage: session start (version, device), deaths with their cause, respawns, shops, purchases, mall visits, races, wanted changes, mode changes, notices, a state snapshot every 30 s, and every error with its stack. Pause → Bug report shows it with Copy/Share. Nothing leaves the device unless the player shares it.
+- On WASTED/BUSTED a **Respawn now** button appears (auto-respawn after 3.4 s). A watchdog forces a respawn if you've been dead for 9 s.
+
 ## 7. Status
 
 v2 is implemented as described above. All 11 Node tests pass. They cover world invariants, routes, driving, traffic flow, shops and saves, wanted level and respawn, two full races, stunt jumps, cheats, carjacking and taxi jobs.

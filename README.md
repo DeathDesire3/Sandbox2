@@ -15,7 +15,7 @@ Phone controls:
 - Put your left thumb anywhere on the left side and a joystick appears.
 - **FIRE** auto-aims when tapped. Hold it and drag in any direction to aim.
 - In a car, push the stick in the direction you want to go and the car drives that way (point behind you to reverse). The **GAS / BRAKE / DRIFT** pedals still work too.
-- The pause menu has fullscreen, vibration, camera zoom and a box for typing cheats.
+- The pause menu has fullscreen, vibration, camera zoom, a box for typing cheats, and **Bug report**: if something weird happens, open it, tap **Copy log** and paste it to the developer.
 - Graphics quality adjusts itself if the phone struggles.
 
 ## Play on a computer
@@ -81,6 +81,7 @@ node --test tests/sandbox.test.cjs
 | game/world.js | Regions, water, road graph, lots and buildings, venues, races, A* routing |
 | game/data.js | Vehicles, weapons, clothes, paints, liveries, neon, dealers, food menus, cheats |
 | index.html | Page, HUD and touch controls. The version number (`#ver` and the start screen) lives here: bump it with each release |
+| game/log.js | Debug log: recent events and every error, kept on the device. Pause → **Bug report** to copy or share it |
 | game/interior.js | Walkable mall interiors: floors, shops, escalators, food court, shoppers |
 | game/entities.js | Vehicle physics, traffic/police/racer AI, pedestrians, bullets, explosions |
 | game/sim.js | Player, wanted level, shops, garage, races, jobs, stunts, pickups, saves |

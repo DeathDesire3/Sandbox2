@@ -5,7 +5,21 @@ const Game = (() => {
   const W = World, D = Data, E = Ent, B = W.B, hyp = Math.hypot, clamp = W.clamp;
   const KEY = "sundown-county.v2";
   const events = new EventTarget();
-  const emit = (name, detail) => events.dispatchEvent(new CustomEvent(name, { detail }));
+  const emit = (name, detail) => { audit(name, detail); events.dispatchEvent(new CustomEvent(name, { detail })); };
+  // debug log (game/log.js): key events go to Pause → Bug report
+  const LOGGED = { wasted: 1, busted: 1, shop: 1, purchase: 1, mall: 1, race: 1, result: 1, wanted: 1, mode: 1, enter: 1, exit: 1, notice: 1, big: 1, cut: 1, saved: 0 };
+  function audit(name, d) {
+    if (typeof Log === "undefined" || !LOGGED[name]) return;
+    let msg = "";
+    try { msg = typeof d === "string" ? d : d && typeof d === "object" ? (d.name || d.title || d.id || d.kind || "") + (d.sub ? " · " + d.sub : "") : d === undefined || d === null ? "" : String(d); } catch { msg = "?"; }
+    Log.event(name.toUpperCase().slice(0, 6), (msg + " @ " + snap()).trim());
+  }
+  function snap() {
+    try {
+      const b = S.inside ? S.inside.back : (p.car || p), car = p.car ? p.car.M.name : "on foot";
+      return (b.x / B).toFixed(1) + "," + (b.y / B).toFixed(1) + " hp " + Math.round(p.hp) + " $" + Math.floor(p.cash) + " " + car + (wanted.level ? " " + wanted.level + "★" : "") + (S.inside ? " in " + S.inside.venue.id + ":" + S.inside.lay.floors[S.inside.f].id : "") + " mode " + S.mode;
+    } catch { return "?"; }
+  }
   const notice = s => emit("notice", s);
   const big = (title, sub = "", kind = "") => emit("big", { title, sub, kind });
   const input = new Set();
@@ -158,6 +172,7 @@ const Game = (() => {
   // ---------------------------------------------------------------- health, death
   function hurtPlayer(dmg, src) {
     if (p.dead || S.god || dmg <= 0) return;
+    S.lastHurt = src && src.explosion ? "explosion" : src && src.vehicle ? "hit by a car" : src && src.by ? "shot/punched" : p.car ? "crash" : "hurt";
     if (p.armor > 0) { const a = Math.min(p.armor, dmg * .7); p.armor -= a; dmg -= a; }
     p.hp -= dmg;
     emit("hurt", dmg);
@@ -165,10 +180,12 @@ const Game = (() => {
     if (p.hp <= 0) { p.hp = 0; die("wasted"); }
   }
   function crashHurt(impact) {
-    if (!p.car) return;
+    const v = p.car;
+    if (!v) return;
     cam.shake = Math.max(cam.shake, Math.min(12, impact / 40));
-    if (impact > 170) hurtPlayer((impact - 170) * (p.car.M.bike ? .22 : .05), null);
-    if (p.car.M.bike && impact > 230 && !p.dead) { const v = p.car; exitCar(true); notice("Thrown off the bike!"); v.ctl.hand = 1; }
+    if (impact > 170) hurtPlayer((impact - 170) * (v.M.bike ? .22 : .05), null);
+    // a fatal crash already pulled you out of the car (that used to freeze the game on WASTED)
+    if (v.M.bike && impact > 230 && !p.dead && p.car === v) { exitCar(true); notice("Thrown off the bike!"); v.ctl.hand = 1; }
   }
   function die(kind) {
     if (p.dead) return;
@@ -179,6 +196,7 @@ const Game = (() => {
     if (race) endRace(false, true);
     if (S.taxi) S.taxi = null;
     if (p.car) { const v = p.car; p.car = null; v.driver = null; }
+    if (typeof Log !== "undefined") Log.event("DEATH", kind + " (" + (S.lastHurt || "?") + ") @ " + snap());
     big(kind === "wasted" ? "WASTED" : "BUSTED", kind === "wasted" ? "Hospital fee $100" : "Fine $" + 250 * Math.max(1, wanted.level), kind);
     emit(kind);
   }
@@ -190,6 +208,7 @@ const Game = (() => {
     const fee = kind === "wasted" ? 100 : 250 * Math.max(1, wanted.level);
     p.cash = Math.max(0, p.cash - fee);
     p.dead = false; p.hp = 100; p.armor = 0; p.knockX = p.knockY = 0;
+    if (typeof Log !== "undefined") Log.event("RESPWN", at.name + " fee $" + fee + " after " + S.deathT.toFixed(1) + "s");
     setWanted(0);
     E.clearAround(at.x, at.y, 300);
     p.x = at.x; p.y = at.y + 8; p.a = Math.PI / 2;
@@ -1121,6 +1140,8 @@ const Game = (() => {
       cameraStep(rawDt);
       return;
     }
+    S.logT = (S.logT || 0) + rawDt;
+    if (S.logT > 30 && typeof Log !== "undefined") { S.logT = 0; Log.event("STATE", snap()); }
     if (p.dead) {
       S.deathT += rawDt;
       if (S.deathT > 3.4) respawn();
@@ -1143,7 +1164,8 @@ const Game = (() => {
     tick, setMode, setView, save, load, enterExit, action, cycleWeapon, selectWeapon, throwGrenade, tryFire, toggleTaxi, typeLetter, applyCheat,
     buyClothes, buyWeapon, buyArmor, sprayQuote, sprayApply, buyCar, buyProperty, saveAt, retrieveCar, storeCar, sellCar, heal, eat, rob, canRob, startDelivery, cancelDelivery, rangeReward, closeShop, FREIGHT,
     waypoint, travel, gps, cancelRace, setWanted, nearVenue, nearRace, nearestVehicle, garageSpot, startRace,
-    owned, enterMall, leaveMall, insideHint, worldPos
+    owned, enterMall, leaveMall, insideHint, worldPos, snap,
+    respawnNow: () => { if (p.dead) respawn(); }
   };
   E.bind(api);
   if (!load()) newGame();
