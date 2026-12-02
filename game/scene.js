@@ -66,6 +66,8 @@ const Scene = (() => {
       for (const sg of segs) { m.strokeStyle = sg.cls === 3 ? "#f2c27a" : "#e3dbc0"; m.lineWidth = Math.max(1.6, sg.hw * 2 * k * .9); m.beginPath(); m.moveTo(sg.x1 * k, sg.y1 * k); m.lineTo(sg.x2 * k, sg.y2 * k); m.stroke(); }
       m.restore();
     }
+    for (const [a, b] of [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]]) if (W.isRoundabout(a, b)) { m.fillStyle = "#e3dbc0"; m.beginPath(); m.arc((a - i) * S, (b - j) * S, 6.5, 0, 7); m.fill(); m.fillStyle = "#6f8a5a"; m.beginPath(); m.arc((a - i) * S, (b - j) * S, 2.6, 0, 7); m.fill(); }
+    for (const key of W.culdesacs) { const n = W.pnodes.get(key); if (n && n.x >= i * B - 40 && n.x < (i + 1) * B + 40 && n.y >= j * B - 40 && n.y < (j + 1) * B + 40) { m.fillStyle = "#e3dbc0"; m.beginPath(); m.arc((n.x - i * B) * k, (n.y - j * B) * k, 4, 0, 7); m.fill(); } }
     if (reg === "airport") { m.fillStyle = "#5d5f60"; const ry = 50 * B - j * B; if (Math.abs(ry - 16 / k) < 400) m.fillRect(0, (50 * B - 66 - j * B) * k, S, 132 * k); }
     minis.set(key, cv);
     if (minis.size > 1600) minis.delete(minis.keys().next().value);

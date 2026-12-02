@@ -83,11 +83,16 @@ test("curved expressways and country roads connect the county", () => {
   const names = new Set(world.polys.map(p => p.name));
   for (const n of ["Sundown Beltway", "Route 1", "Route 9", "Lakeshore Road", "Mesa Road"]) assert.ok(names.has(n), n);
   // every town and the city can reach each other over the road graph
-  for (const [a, b] of [[[100, 128], [19, 60]], [[100, 128], [213, 100]], [[19, 60], "airE"], [[213, 100], "beltNW"]]) assert.ok(world.findPath(a, b), JSON.stringify([a, b]));
+  for (const [a, b] of [[[100, 128], [19, 60]], [[100, 128], [213, 100]], [[19, 60], "airE"], [[213, 100], world.JN("beltNW")]]) assert.ok(world.findPath(a, b), JSON.stringify([a, b]));
   // the city has uneven blocks
   const shapes = new Set();
   for (let j = 40; j < 168; j += 3) for (let i = 70; i < 190; i += 3) { const L = world.lot(i, j); shapes.add(L.sw + "x" + L.sh); }
   for (const sh of ["1x1", "2x1", "1x2", "2x2"]) assert.ok(shapes.has(sh), sh);
+  // roundabouts, curvy suburbs with cul-de-sacs, and Y-shaped highway interchanges
+  assert.ok(world.roundabouts.size >= 8 && world.miniRb.length === 4, "roundabouts");
+  assert.ok(world.culdesacs.length >= 10, "cul-de-sacs");
+  assert.ok(world.polys.filter(p => p.name === "Beltway exit").length >= 16, "slip roads");
+  for (const z of world.ZONES) assert.ok(world.findPath([100, 128], z.id + "C"), z.name + " reachable");
 });
 
 test("traffic drives the expressway", () => {

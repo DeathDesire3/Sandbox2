@@ -48,7 +48,7 @@ Then open **http://localhost:8000**. From a phone on the same Wi-Fi, use your co
 
 ## What's in the county
 
-- **Huge map.** 256 × 192 blocks (82 × 61 km of game units). The city alone is 120 × 128 blocks, with uneven block sizes, downtown towers, a river with bridges, and a beach with a pier. The 6-lane **Sundown Beltway** rings the city with on- and off-ramps. Routes 1 and 9 and winding country roads link it to the towns. Out in the county are the Pinecrest and Dustwater towns, Mirror Lake, mesas and Redrock Airfield.
+- **Huge map.** 256 × 192 blocks (82 × 61 km of game units). The city alone is 120 × 128 blocks, with uneven block sizes, downtown towers, a river with bridges, and a beach with a pier. The 6-lane **Sundown Beltway** rings the city, with Y-shaped exits and entrance ramps at each interchange. Streets mix grid blocks with traffic lights, T-junctions, roundabouts, and curvy suburbs with cul-de-sacs. Routes 1 and 9 and winding country roads link it to the towns. Out in the county are the Pinecrest and Dustwater towns, Mirror Lake, mesas and Redrock Airfield.
 - **Living streets.** Traffic follows lanes, stops at red lights and honks at you. Pedestrians walk the sidewalks, cross at crosswalks, panic at gunfire, and some swing back.
 - **Cars.** 16 models: compacts, muscle, sports, super and hyper cars, SUVs, pickups, a dune buggy, vans, trucks, a bus, police, an ambulance and a motorbike. They drift, take damage, smoke, catch fire and explode. Ramps launch you for stunt bonuses.
 - **Combat.** Fists, pistol, SMG, shotgun, rifle, RPG and grenades, plus body armor.

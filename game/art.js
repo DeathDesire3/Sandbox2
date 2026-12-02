@@ -328,6 +328,8 @@ const Art = (() => {
     const ec = urb ? "#cfc6ad" : reg === "desert" ? "#c4ab7c" : reg === "beach" ? "#d6c393" : reg === "airport" ? "#8f8b7c" : "#a2a07b";
     for (const s of segs) { const hw = HW[s.cl] + e; if (s.v) rect(c, s.x - hw, s.y, hw * 2, B, ec); else rect(c, s.x, s.y - hw, B, hw * 2, ec); }
     for (const n of nodes) rect(c, n.a * B - n.h - e, n.b * B - n.h - e, (n.h + e) * 2, (n.h + e) * 2, ec);
+    const rbs = nodes.filter(n => W.isRoundabout(n.a, n.b));
+    for (const n of rbs) ellipse(c, n.a * B, n.b * B, W.RB + e, W.RB + e, ec);
     if (urb) { // paving joints on sidewalks
       for (const s of segs) { const hw = HW[s.cl]; for (let k = 0; k < B; k += 12) { if (s.v) { rect(c, s.x - hw - e, s.y + k, e, 1, "#bdb49b"); rect(c, s.x + hw, s.y + k, e, 1, "#bdb49b"); } else { rect(c, s.x + k, s.y - hw - e, 1, e, "#bdb49b"); rect(c, s.x + k, s.y + hw, 1, e, "#bdb49b"); } } }
     }
@@ -337,6 +339,7 @@ const Art = (() => {
       if (urb) { if (s.v) { rect(c, s.x - hw - 1, s.y, 1, B, "#8e8a7c"); rect(c, s.x + hw, s.y, 1, B, "#8e8a7c"); } else { rect(c, s.x, s.y - hw - 1, B, 1, "#8e8a7c"); rect(c, s.x, s.y + hw, B, 1, "#8e8a7c"); } }
     }
     for (const n of nodes) rect(c, n.a * B - n.h, n.b * B - n.h, n.h * 2, n.h * 2, ASPHALT);
+    for (const n of rbs) { ellipse(c, n.a * B, n.b * B, W.RB + 1, W.RB + 1, "#8e8a7c"); ellipse(c, n.a * B, n.b * B, W.RB, W.RB, ASPHALT); }
     // grit
     for (let k = 0; k < 140; k++) {
       const x = x0 + W.hash(i, j, k + 3180) * B, y = y0 + W.hash(i, j, k + 3780) * B;
@@ -348,7 +351,7 @@ const Art = (() => {
       const n1 = s.v ? [s.ii, s.jj] : [s.ii, s.jj], n2 = s.v ? [s.ii, s.jj + 1] : [s.ii + 1, s.jj];
       const d = s.v ? 1 : 0;
       const sk1 = W.crossHW(n1[0], n1[1], d), sk2 = W.crossHW(n2[0], n2[1], d);
-      const a = sk1 ? sk1 + 6 : 0, b = B - (sk2 ? sk2 + 6 : 0);
+      const a = W.isRoundabout(n1[0], n1[1]) ? W.RB + 6 : sk1 ? sk1 + 6 : 0, b = B - (W.isRoundabout(n2[0], n2[1]) ? W.RB + 6 : sk2 ? sk2 + 6 : 0);
       const mark = (along, across, len, wdt, col) => s.v ? rect(c, s.x + across, s.y + along, wdt, len, col) : rect(c, s.x + along, s.y + across, len, wdt, col);
       if (s.cl === 1) { for (let t = a; t + 12 <= b; t += 24) mark(t, -1, 12, 2, "#d6bb7e"); }
       else {
@@ -365,6 +368,7 @@ const Art = (() => {
     if (urb) for (const n of nodes) {
       if (W.branches(n.a, n.b) < 3) continue;
       const nx = n.a * B, ny = n.b * B;
+      if (W.isRoundabout(n.a, n.b)) n.h = W.RB - 2;
       for (let d = 0; d < 4; d++) {
         const cl = W.edge(n.a, n.b, d);
         if (!cl) continue;
@@ -376,6 +380,23 @@ const Art = (() => {
           if (d === 3) rect(c, nx + k, ny - n.h - 15, 4, 12, "#dedad0");
         }
       }
+    }
+  }
+  function roundaboutIslands(c, i, j) {
+    for (const [a, b] of [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]]) {
+      if (!W.isRoundabout(a, b)) continue;
+      const x = a * B, y = b * B;
+      c.strokeStyle = "#dedad0"; c.lineWidth = 1.5; c.setLineDash([8, 8]);
+      c.beginPath(); c.arc(x, y, 44, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+      for (let d = 0; d < 4; d++) { // give-way dashes across each entry
+        const ang = d * Math.PI / 2, cx = x + Math.cos(ang) * (W.RB - 3), cy = y + Math.sin(ang) * (W.RB - 3);
+        for (let k = -40; k <= 40; k += 10) rect(c, cx - Math.sin(ang) * k - 2, cy + Math.cos(ang) * k - 2, 4, 4, "#e8e4d8");
+      }
+      ellipse(c, x + 4, y + 4, W.ISLAND + 3, W.ISLAND + 3, "#2a2a2233");
+      ellipse(c, x, y, W.ISLAND + 3, W.ISLAND + 3, "#d8d1bb");
+      ellipse(c, x, y, W.ISLAND, W.ISLAND, "#7f9a5e");
+      for (let k = 0; k < 10; k++) { const t = k * .63; rect(c, x + Math.cos(t) * 15, y + Math.sin(t) * 15, 3, 3, ["#e07aa0", "#f2e4a0", "#d0ae71"][k % 3]); }
+      tree(c, { x, y: y + 4, kind: "palm", s: 1.1 });
     }
   }
   function polyRoads(c, i, j, urb, reg) {
@@ -392,11 +413,16 @@ const Art = (() => {
     };
     const shoulder = urb ? "#cfc6ad" : reg === "desert" ? "#c4ab7c" : reg === "beach" ? "#d6c393" : reg === "airport" ? "#8f8b7c" : "#a2a07b";
     for (const sg of segs) seg(sg, sg.hw * 2 + (sg.cls === 3 ? 16 : 12), shoulder);
+    const bulbs = W.culdesacs.map(k => W.pnodes.get(k)).filter(n => n && n.x > i * B - 80 && n.x < (i + 1) * B + 80 && n.y > j * B - 80 && n.y < (j + 1) * B + 80);
+    for (const n of bulbs) ellipse(c, n.x, n.y, 52, 52, shoulder);
     for (const sg of segs) {
       const wet = W.water((sg.x1 + sg.x2) / 2, (sg.y1 + sg.y2) / 2);
       if (wet) { seg(sg, sg.hw * 2 + 12, "#d5cbb0"); seg(sg, sg.hw * 2 + 4, "#8a8578"); }
     }
     for (const sg of segs) seg(sg, sg.hw * 2, sg.cls === 3 ? "#5c5f5d" : sg.cls === 2 ? "#626563" : "#686b67");
+    for (const n of bulbs) { ellipse(c, n.x, n.y, 40, 40, "#686b67"); ellipse(c, n.x, n.y, 9, 9, "#8a9a66"); }
+    const minis = W.miniRb.filter(m => m.x > i * B - 80 && m.x < (i + 1) * B + 80 && m.y > j * B - 80 && m.y < (j + 1) * B + 80);
+    for (const m of minis) { ellipse(c, m.x, m.y, W.MRB + 12, W.MRB + 12, shoulder); ellipse(c, m.x, m.y, W.MRB, W.MRB, "#686b67"); }
     for (const sg of segs) {
       if (sg.cls === 1) seg(sg, 2, "#d6bb7e", 0, [12, 12]);
       else if (sg.cls === 2) { seg(sg, 1.6, "#d6bb7e", -2); seg(sg, 1.6, "#d6bb7e", 2); seg(sg, 1.6, "#dedad0", -23, [14, 14]); seg(sg, 1.6, "#dedad0", 23, [14, 14]); }
@@ -405,6 +431,13 @@ const Art = (() => {
         seg(sg, 1.6, "#e8e4d8", -26, [16, 14]); seg(sg, 1.6, "#e8e4d8", 26, [16, 14]);
         seg(sg, 1.4, "#e8e4d8", -(sg.hw - 4)); seg(sg, 1.4, "#e8e4d8", sg.hw - 4);
       }
+    }
+    for (const m of minis) { // repaint the junction over the centre lines, then the island
+      ellipse(c, m.x, m.y, W.MRB - 2, W.MRB - 2, "#686b67");
+      ellipse(c, m.x + 3, m.y + 3, W.MISLAND + 2, W.MISLAND + 2, "#2a2a2233");
+      ellipse(c, m.x, m.y, W.MISLAND + 2, W.MISLAND + 2, "#d8d1bb");
+      ellipse(c, m.x, m.y, W.MISLAND, W.MISLAND, "#7f9a5e");
+      for (let k = 0; k < 6; k++) rect(c, m.x + Math.cos(k) * 8 - 1, m.y + Math.sin(k) * 8 - 1, 3, 3, ["#e07aa0", "#f2e4a0"][k % 2]);
     }
     c.restore();
   }
@@ -482,6 +515,7 @@ const Art = (() => {
     if (reg === "airport") runway(c, i, j);
     roads(c, i, j, urb, reg);
     polyRoads(c, i, j, urb, reg);
+    roundaboutIslands(c, i, j);
     for (const s of L.ramps) ramp(c, s);
     for (const b of L.buildings) shadowOf(c, b);
     L.buildings.forEach((b, n) => building(c, b, L, n));

@@ -111,7 +111,7 @@ const Ent = (() => {
   }
 
   // ---------------------------------------------------------------- road following
-  const lights = (i, j) => W.branches(i, j) >= 3 && W.urban(W.region(Math.floor(i), Math.floor(j)));
+  const lights = (i, j) => W.branches(i, j) >= 3 && !W.isRoundabout(i, j) && W.urban(W.region(Math.floor(i), Math.floor(j)));
   function lightState(i, j, d, t) {
     const k = (t + W.hash(i, j, 4) * 22) % 22, axis = d % 2;
     if (axis === 0) return k < 9 ? "g" : k < 11 ? "y" : "r";
@@ -150,10 +150,28 @@ const Ent = (() => {
   function planPolyNode(v) { // at a free junction out in the county
     const ai = v.ai, n = W.pnodes.get(ai.pkey), came = ai.came;
     let opts = n.adj.filter(o => !(came && o.p === came.p));
-    if (!opts.length) opts = n.adj;
+    if (!opts.length) { // dead end: loop round the turning circle and head back
+      const last = ai.wp[ai.wp.length - 1] || { x: v.x, y: v.y }, a0 = Math.atan2(last.y - n.y, last.x - n.x);
+      for (let t = .5; t < Math.PI * 2 - .6; t += .5) ai.wp.push({ x: n.x + Math.cos(a0 - t) * 24, y: n.y + Math.sin(a0 - t) * 24 });
+      opts = n.adj;
+    }
     let pick;
+    const mini = W.isMiniRb(ai.pkey);
     if (ai.goal) pick = opts.reduce((b, o) => { const far = W.pnodes.get(o.fwd ? o.p.b : o.p.a), sc = goalScore(ai, far.x, far.y); return !b || sc < b.sc ? { o, sc } : b; }, null).o;
     else { const same = opts.filter(o => came && o.p.cls === came.p.cls && o.p.name === came.p.name); pick = same.length && rand() < .7 ? W.pick(same, rand()) : W.pick(opts, rand()); }
+    if (mini) { // circle the little island anticlockwise
+      const R = W.MRB + 12;
+      while (ai.wp.length && hyp(ai.wp[ai.wp.length - 1].x - n.x, ai.wp[ai.wp.length - 1].y - n.y) < R) ai.wp.pop();
+      const ep = ai.wp[ai.wp.length - 1] || { x: v.x, y: v.y };
+      const lp = W.polyLane(pick.p, pick.fwd, 0), xp = lp.find(q => hyp(q.x - n.x, q.y - n.y) > R) || lp[lp.length - 1];
+      const thIn = Math.atan2(ep.y - n.y, ep.x - n.x), thOut = Math.atan2(xp.y - n.y, xp.x - n.x);
+      let delta = ((thIn - thOut) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      if (delta < .5) delta += Math.PI * 2;
+      ai.turnAt = ai.wp.length;
+      for (let t = .25; t < delta - .15; t += .4) ai.wp.push({ x: n.x + Math.cos(thIn - t) * 28, y: n.y + Math.sin(thIn - t) * 28 });
+      polyPlan(v, pick.p, pick.fwd, ai.lane || 0, { x: n.x, y: n.y, r: R });
+      return;
+    }
     polyPlan(v, pick.p, pick.fwd, ai.lane || 0, { x: n.x, y: n.y, r: 8 });
   }
   function planNext(v) { // extend waypoint list from the current target node
@@ -176,6 +194,22 @@ const Ent = (() => {
     const cls = W.link(i, j, nd), cIn = W.link(i, j, (d + 2) % 4) || cls;
     const xIn = W.crossHW(i, j, d), xOut = W.crossHW(i, j, nd);
     const lane = cls >= 2 ? (ai.lane || 0) : 0, laneIn = cIn >= 2 ? (ai.lane || 0) : 0;
+    if (W.isRoundabout(i, j)) { // drive round the island anticlockwise (as seen on the map)
+      const cx = i * B, cy = j * B, R = 43;
+      const ep = entryPoint(i, j, d, cIn, laneIn, W.RB + 12), xp = lanePoint(i, j, nd, cls, lane, W.RB + 12);
+      const thIn = Math.atan2(ep.y - cy, ep.x - cx), thOut = Math.atan2(xp.y - cy, xp.x - cx);
+      let delta = ((thIn - thOut) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      if (delta < .5) delta += Math.PI * 2;
+      ai.wp.push(ep);
+      const first = ai.wp.length;
+      for (let t = .3; t < delta - .2; t += .36) ai.wp.push({ x: cx + Math.cos(thIn - t) * R, y: cy + Math.sin(thIn - t) * R });
+      ai.wp.push(xp);
+      ai.from = [i, j]; ai.d = nd; ai.to = [i + DX[nd], j + DY[nd]]; ai.cls = cls; ai.came = null; ai.turnAt = first;
+      const [ti, tj] = ai.to;
+      ai.wp.push(entryPoint(ti, tj, nd, cls, lane, W.crossHW(ti, tj, nd) + 10));
+      ai.stopIdx = ai.wp.length - 1;
+      return;
+    }
     if (nd === (d + 2) % 4) { // U-turn: loop through the node
       ai.wp.push(entryPoint(i, j, d, cIn, laneIn, xIn + 4));
       ai.wp.push({ x: i * B + DX[d] * 6, y: j * B + DY[d] * 6 });
@@ -838,7 +872,8 @@ const Ent = (() => {
       spawnTimer = .12;
       const low = G.S && G.S.lowSpec;
       const nearHwy = W.segsAt(Math.floor(px / B), Math.floor(py / B)).length > 0 || W.nearestPoly(px, py, 900);
-      const want = urb ? (low ? 14 : 22) : reg === "airport" ? 3 : reg === "beach" ? 6 : nearHwy ? (low ? 7 : 11) : low ? 3 : 4;
+      const sub = W.zoneAt(Math.floor(px / B), Math.floor(py / B));
+      const want = sub ? (low ? 6 : 9) : urb ? (low ? 14 : 22) : reg === "airport" ? 3 : reg === "beach" ? 6 : nearHwy ? (low ? 7 : 11) : low ? 3 : 4;
       const have = vehicles.filter(v => v.ai && v.ai.kind === "traffic").length;
       if (have < want) {
         const ang = rand() * Math.PI * 2, dist = viewR + 60 + rand() * 260;
@@ -850,7 +885,7 @@ const Ent = (() => {
         }
         spawnTraffic(sx, sy);
       }
-      spawnPedsAround(px, py, urb ? (low ? 18 : 30) : reg === "beach" ? (low ? 8 : 14) : 0, viewR);
+      spawnPedsAround(px, py, sub ? 10 : urb ? (low ? 18 : 30) : reg === "beach" ? (low ? 8 : 14) : 0, viewR);
       // police reinforcement
       const lvl = G.wanted.level;
       if (lvl > 0) {
