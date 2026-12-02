@@ -105,6 +105,22 @@ test("Marina City: districts, its own street grids, lights, a roundabout, turned
     assert.ok(world.blocked(b.cx, b.cy, 2), "turned buildings are solid");
   }
   assert.ok(turned > 300, turned + " turned buildings");
+  // landmarks: on the map, clear of the roads, a walkable footbridge, and a hawker centre that serves food
+  const marks = world.MAP.marina.landmarks;
+  assert.ok(marks.length >= 18);
+  for (const l of marks) assert.ok(world.byId[l.id], l.id + " is on the map");
+  for (const l of marks.filter(l => l.kind !== "walkway")) {
+    const v = world.byId[l.id], lot = world.lot(Math.floor(v.x / B), Math.floor(v.y / B));
+    for (const b of lot.buildings.filter(b => b.lm === l.id && b.solid)) for (const [x, y] of world.obbCorners(b)) assert.ok(!world.polyAt(x, y, 0, true), l.id + " clear of the road");
+  }
+  const sands = world.byId.sands, sl = world.lot(Math.floor(sands.x / B), Math.floor(sands.y / B));
+  assert.ok(sl.buildings.some(b => b.lm === "sands"), "Bayfront Sands is built");
+  const hx = marks.find(l => l.id === "helix"), mid = L((hx.from[0] + hx.to[0]) / 2, (hx.from[1] + hx.to[1]) / 2);
+  assert.ok(!world.water(...mid) && !world.blocked(...mid, 5), "walk across the Helix Bridge");
+  const hk = world.byId.chinahawker;
+  game.p.x = hk.x; game.p.y = hk.y; game.action();
+  assert.equal(game.mode, "shop", "the hawker centre serves food");
+  game.closeShop();
   // traffic and pedestrians in town
   const sp = world.roadSpot(...L(54, 68));
   game.p.x = sp.x; game.p.y = sp.y;

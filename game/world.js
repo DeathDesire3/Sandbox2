@@ -65,7 +65,12 @@ const World = (() => {
   };
   const LAKE = { x: MD.lake.x * B, y: MD.lake.y * B, r: MD.lake.r * B };
   const PIERS = MD.piers.map(p => ({ x0: p.x0 * B, x1: p.x1 * B, y0: p.y0 * B, y1: p.y1 * B }));
-  const onPier = (x, y) => PIERS.some(p => x > p.x0 && x < p.x1 && y > p.y0 && y < p.y1);
+  const WALKS = (MD.marina && MD.marina.landmarks || []).filter(l => l.kind === "walkway").map(l => {
+    const o = MD.marina.origin, x1 = (l.from[0] + o[0]) * B, y1 = (l.from[1] + o[1]) * B, x2 = (l.to[0] + o[0]) * B, y2 = (l.to[1] + o[1]) * B, hw = l.width * B / 2;
+    return { ...l, x1, y1, x2, y2, hw, box: { x0: Math.min(x1, x2) - hw, x1: Math.max(x1, x2) + hw, y0: Math.min(y1, y2) - hw, y1: Math.max(y1, y2) + hw } };
+  });
+  const onWalk = (x, y) => WALKS.some(w => { if (x < w.box.x0 || x > w.box.x1 || y < w.box.y0 || y > w.box.y1) return false; const dx = w.x2 - w.x1, dy = w.y2 - w.y1, t = Math.max(0, Math.min(1, ((x - w.x1) * dx + (y - w.y1) * dy) / (dx * dx + dy * dy))); return Math.hypot(x - w.x1 - dx * t, y - w.y1 - dy * t) < w.hw; });
+  const onPier = (x, y) => PIERS.some(p => x > p.x0 && x < p.x1 && y > p.y0 && y < p.y1) || onWalk(x, y);
   const lakeR = a => LAKE.r * (1 + .12 * Math.sin(a * 3) + .07 * Math.sin(a * 5 + 1));
   function inLake(x, y) {
     const dx = x - LAKE.x, dy = y - LAKE.y, d = Math.hypot(dx, dy);
@@ -184,6 +189,8 @@ const World = (() => {
     for (const d of MDIST) { const e = edgeDist(d.poly, x, y); if (e < bd) { bd = e; best = d; } }
     return best;
   }
+  const LMK = (MC && MC.landmarks || []).filter(l => l.kind !== "walkway").map(l => { const [x, y] = mcW(l.at), th = (l.rot || 0) * Math.PI / 180; return { ...l, cx: x, cy: y, w: l.size[0], h: l.size[1], th, cs: Math.cos(th), sn: Math.sin(th) }; });
+  const landmarkAt = (x, y, m = 0) => LMK.find(l => { const dx = x - l.cx, dy = y - l.cy; return Math.abs(dx * l.cs + dy * l.sn) < l.w / 2 + m && Math.abs(-dx * l.sn + dy * l.cs) < l.h / 2 + m; }) || null; // blocks
   const inMarina = (x, y) => !!MC && x > MBOX.x0 && x < MBOX.x1 && y > MBOX.y0 && y < MBOX.y1 && inPoly(MSHAPE, x, y);
   // half-block raster over the city: district, and whether a street may run there
   const RAS = 2, RX0 = MBOX ? Math.floor(MBOX.x0) - 2 : 0, RY0 = MBOX ? Math.floor(MBOX.y0) - 2 : 0;
@@ -327,6 +334,12 @@ const World = (() => {
     V("fuel", "Redrock Fuel", "Gas & freight stop", "landmark", "fuel", "#f4ca8d", 200, 103),
     V("airfield", "Redrock Airfield", "Airport", "landmark", "plane", "#cfd8e6", 213, 47, { noLot: true, mx: 213.5 * B, my: 46.4 * B })
   ];
+  // Marina City's landmarks (drawn by landmarkParts below, so they take no lot of their own)
+  for (const l of (MD.marina && MD.marina.landmarks) || []) {
+    const o = MD.marina.origin, c = l.at || [(l.from[0] + l.to[0]) / 2, (l.from[1] + l.to[1]) / 2], x = (c[0] + o[0]) * B, y = (c[1] + o[1]) * B;
+    const door = l.service ? (() => { const th = (l.rot || 0) * Math.PI / 180, d = l.size[1] * B / 2 + 26; return [x - Math.sin(th) * d, y + Math.cos(th) * d]; })() : [x, y];
+    places.push(V(l.id, l.name, l.desc || "Landmark", l.service || "landmark", l.icon || "pin", l.service === "food" ? "#ffc27a" : l.service === "mosque" ? "#bfe3c9" : "#e9c7f0", Math.floor(x / B), Math.floor(y / B), { noLot: true, mx: door[0], my: door[1], menu: l.menu, dome: l.dome, marina: true }));
+  }
   const byId = Object.fromEntries(places.map(p => [p.id, p]));
   const venueBlock = new Map();
   for (const v of places) if (!v.noLot) for (let a = 0; a < v.span; a++) for (let b = 0; b < v.span; b++) venueBlock.set((v.i + a) + "," + (v.j + b), v);
@@ -775,7 +788,7 @@ const World = (() => {
     // may a district street run through (x, y), heading at angle `a`?
     const streetOK = (x, y, a, d) => {
       const rk = rIdx(x, y);
-      if (rk < 0 || rDist[rk] < 0 || MDIST[rDist[rk]] !== d || rNearWet[rk]) return false;
+      if (rk < 0 || rDist[rk] < 0 || MDIST[rDist[rk]] !== d || rNearWet[rk] || landmarkAt(x, y, .3)) return false;
       for (const sg of SH.get(shKey(Math.floor(x), Math.floor(y))) || []) {
         const dd = dSeg(sg, x, y);
         if (sg.l.cls === 3 && dd < .95) return false; // keep clear of expressways
@@ -1273,6 +1286,8 @@ const World = (() => {
     const notOnBuilding = p => !L.buildings.some(b => p.x > b.x - 6 && p.x < b.x + b.w + 6 && p.y > b.y - 6 && p.y < b.y + b.h + 6);
     const cleanProps = () => { L.props = L.props.filter(notOnBuilding); };
 
+    const lmc = LM_CELLS.get(key);
+    if (lmc) { L.ground.push(...lmc.g); L.buildings.push(...lmc.b); L.props.push(...lmc.p); L.zones = lmc.zones; }
     if (L.venue) {
       venueLot(L, inn, L.venue, { bld, prop, gnd, car, r, parkingRow, trees, lamps, dry });
       cleanProps();
@@ -1405,13 +1420,13 @@ const World = (() => {
   // box (x, y, w, h) for anything that only needs a rough footprint, plus its centre, size and angle.
   const MSTYLE = {
     shophouse: { front: [26, 38, 56, 74], gap: [0, 4], set: 4, floors: [2, 3], kinds: ["shophouse"], fill: .92, lat: [32, 76], fillSize: [32, 32, 62, 70], fillKinds: ["shophouse"], trees: 0 },
-    tower: { front: [100, 150, 96, 140], gap: [30, 60], set: 16, floors: [20, 44], kinds: ["tower", "office", "tower"], fill: .55, lat: [160, 160], fillSize: [90, 130, 90, 130], fillKinds: ["tower", "office"], ground: "plaza", trees: .35 },
-    mall: { front: [170, 240, 100, 150], gap: [30, 50], set: 12, floors: [5, 8], kinds: ["mall", "mall", "hotel"], fill: .5, lat: [180, 170], fillSize: [100, 150, 90, 140], fillKinds: ["hotel", "tower"], ground: "plaza", trees: .7 },
-    hotel: { front: [120, 180, 90, 130], gap: [40, 70], set: 14, floors: [12, 30], kinds: ["hotel", "mall", "tower"], fill: .5, lat: [170, 160], fillSize: [90, 140, 80, 120], fillKinds: ["hotel"], ground: "plaza", trees: .6 },
+    tower: { front: [130, 190, 120, 170], gap: [16, 34], set: 12, floors: [20, 44], kinds: ["tower", "office", "tower"], fill: .9, lat: [190, 190], fillSize: [120, 160, 120, 160], fillKinds: ["tower", "office"], ground: "plaza", trees: .3 },
+    mall: { front: [200, 280, 130, 180], gap: [18, 30], set: 10, floors: [5, 8], kinds: ["mall", "mall", "hotel"], fill: .8, lat: [200, 190], fillSize: [130, 170, 120, 160], fillKinds: ["hotel", "tower"], ground: "plaza", trees: .6 },
+    hotel: { front: [150, 210, 110, 160], gap: [22, 40], set: 12, floors: [12, 30], kinds: ["hotel", "mall", "tower"], fill: .8, lat: [200, 190], fillSize: [120, 170, 110, 160], fillKinds: ["hotel", "office"], ground: "plaza", trees: .5 },
     civic: { front: [110, 170, 64, 100], gap: [50, 80], set: 26, floors: [2, 4], kinds: ["civic"], fill: .35, lat: [170, 150], fillSize: [80, 120, 56, 84], fillKinds: ["civic"], ground: "lawn", trees: 1 },
     garden: { front: [80, 120, 60, 90], gap: [120, 200], set: 30, floors: [2, 8], kinds: ["glass", "hotel"], fill: 0, lat: [200, 200], fillSize: [60, 90, 60, 90], fillKinds: ["glass"], ground: "lawn", trees: 1.6 },
     hdb: { front: [150, 210, 40, 52], gap: [40, 60], set: 22, floors: [10, 16], kinds: ["hdb"], fill: .85, lat: [210, 104], fillSize: [160, 190, 42, 50], fillKinds: ["hdb"], ground: "lawn", trees: 1 },
-    condo: { front: [70, 100, 70, 100], gap: [40, 70], set: 24, floors: [14, 30], kinds: ["apartment", "tower"], fill: .6, lat: [130, 150], fillSize: [64, 90, 64, 90], fillKinds: ["apartment"], ground: "lawn", trees: 1, pool: .5 },
+    condo: { front: [90, 120, 90, 120], gap: [30, 50], set: 20, floors: [14, 30], kinds: ["apartment", "tower"], fill: .75, lat: [150, 170], fillSize: [84, 110, 84, 110], fillKinds: ["apartment"], ground: "lawn", trees: 1, pool: .5 },
     port: { front: [150, 220, 80, 110], gap: [30, 40], set: 14, floors: [2, 3], kinds: ["warehouse"], fill: .75, lat: [62, 32], fillSize: [56, 56, 24, 24], fillKinds: ["container"], ground: "yard", trees: 0 }
   };
   const SHOP_COLS = ["#d98b5f", "#7fb3a5", "#e3c06b", "#c9767a", "#8fa9cf", "#e6d3a8", "#a3c47a", "#d9a2c2", "#7a9e9a", "#e8a66b"];
@@ -1448,85 +1463,264 @@ const World = (() => {
     const a = p.pts[k - 1], b = p.pts[k], l = cm[k] - cm[k - 1] || 1, f = clamp((t - cm[k - 1]) / l, 0, 1);
     return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, ux: (b.x - a.x) / l, uy: (b.y - a.y) / l };
   }
-  function marinaLot(L, d, h) {
-    const st = MSTYLE[d.style] || MSTYLE.hdb, r = h.r;
-    if (st.ground) h.gnd(L.x, L.y, B, B, st.ground);
-    const placed = [], x0 = L.x + 3, y0 = L.y + 3, x1 = L.x + B - 3, y1 = L.y + B - 3;
-    const roads = [...new Set([-1, 0, 1].flatMap(dj => [-1, 0, 1].flatMap(di => segsAt(L.i + di, L.j + dj).map(sg => sg.p))))].filter(p => p.kind !== "tunnel").sort((a, b) => a.id - b.id);
+  // Buildings are laid out over 4×4-block areas (so big ones aren't squeezed into one block), each kept
+  // inside its area, then filed under every block it touches; a block's lot picks up its share.
+  const MCH = new Map(), CHK = 4;
+  function walker(p) { // points along a road at increasing distances, without searching from the start each time
+    const cm = cumOf(p); let k = 1;
+    return t => { if (t < cm[k - 1]) k = 1; while (k < cm.length - 1 && cm[k] < t) k++; const a = p.pts[k - 1], b = p.pts[k], l = cm[k] - cm[k - 1] || 1, f = clamp((t - cm[k - 1]) / l, 0, 1); return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, ux: (b.x - a.x) / l, uy: (b.y - a.y) / l }; };
+  }
+  const SHOP_KINDS = { shophouse: 1 };
+  function marinaChunk(ci, cj) {
+    const key = ci + "," + cj;
+    if (MCH.has(key)) return MCH.get(key);
+    const cells = new Map(); MCH.set(key, cells);
+    if (MCH.size > 400) MCH.delete(MCH.keys().next().value);
+    const X0 = ci * CHK * B, Y0 = cj * CHK * B, X1 = X0 + CHK * B, Y1 = Y0 + CHK * B;
+    const placed = [], seen = new Set();
+    for (let j = cj * CHK; j < cj * CHK + CHK; j++) for (let i = ci * CHK; i < ci * CHK + CHK; i++) { const lmc = LM_CELLS.get(i + "," + j); if (lmc) for (const o of [...lmc.b, ...lmc.zones]) if (!seen.has(o)) { seen.add(o); if (o.x == null) { const cr = obbCorners(o), xs = cr.map(q => q[0]), ys = cr.map(q => q[1]); Object.assign(o, { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }); } placed.push(o); } }
+    const own = [];
     const mk = (cx, cy, lw, lh, rot) => ({ cx, cy, lw, lh, rot, cs: Math.cos(rot), sn: Math.sin(rot) });
-    const inside = b => obbCorners(b).every(([x, y]) => x > x0 && x < x1 && y > y0 && y < y1);
-    const clear = b => { // off every road (by exact distance to the rectangle), dry, and clear of the other buildings
-      const pts = obbCorners(b); pts.push([b.cx, b.cy]);
-      if (pts.some(([x, y]) => water(x, y) || miniAt(x, y, 20))) return false;
+    const inside = b => obbCorners(b).every(([x, y]) => x > X0 + 3 && x < X1 - 38 && y > Y0 + 3 && y < Y1 - 38);
+    const clear = b => {
+      const pts = obbCorners(b), bx0 = Math.min(...pts.map(q => q[0])), bx1 = Math.max(...pts.map(q => q[0])), by0 = Math.min(...pts.map(q => q[1])), by1 = Math.max(...pts.map(q => q[1]));
+      for (const o of placed) if (o.x < bx1 + 6 && o.x + o.w > bx0 - 6 && o.y < by1 + 6 && o.y + o.h > by0 - 6 && obbOverlap(o, b, 6)) return false;
+      pts.push([b.cx, b.cy]);
+      if (pts.some(([x, y]) => water(x, y) || miniAt(x, y, 20) || !inMarina(x / B, y / B))) return false;
       const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]);
       for (let j = Math.floor(Math.min(...ys) / B); j <= Math.floor(Math.max(...ys) / B); j++) for (let i = Math.floor(Math.min(...xs) / B); i <= Math.floor(Math.max(...xs) / B); i++)
         for (const sg of segsAt(i, j)) {
           if (sg.p.kind === "tunnel" && Math.min(sg.cum, sg.p.len - sg.cum) > PORTAL_CLEAR) continue;
           if (segRectDist(sg, b) < sg.hw + SIDEWALK - 2) return false;
         }
-      return !placed.some(o => obbOverlap(o, b, 6));
+      return true;
     };
-    const place = (b, style, extra = {}) => {
+    const place = (b, style, extra) => {
       const cs = obbCorners(b), xs = cs.map(q => q[0]), ys = cs.map(q => q[1]);
       const bb = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), ...b, style, floors: 1, solid: true, ...extra };
-      placed.push(bb); L.buildings.push(bb); return bb;
+      placed.push(bb); own.push(bb); return bb;
     };
     const span = (lo, hi, v) => lo + (hi - lo) * v;
-    const fl = v => Math.round(span(st.floors[0], st.floors[1], v));
-    // along each road, both sides, buildings facing the street; sizes come from the road itself, so a
-    // building cut by a block edge is cut the same way from either side
-    let dom = null;
+    const looks = (st, kind, v, v2) => ({ roof: kind === "shophouse" ? pick(SHOP_COLS, v) : kind === "hdb" ? "#d9d4c4" : undefined, facade: kind === "shophouse" ? pick(SHOP_COLS, v2) : undefined, color: kind === "container" ? pick(["#a8553f", "#3f6b80", "#6b7b3f", "#c08a3a", "#7b4f6b", "#5b6770"], v) : undefined });
+    const distAt = (x, y) => marinaDistrict(x / B, y / B);
+    // 1. along every road, both sides, buildings facing the street (sizes come from the road, so they agree everywhere)
+    const roads = [...new Set([-1, 0, 1, 2, 3, 4].flatMap(dj => [-1, 0, 1, 2, 3, 4].flatMap(di => segsAt(ci * CHK + di, cj * CHK + dj).map(sg => sg.p))))].filter(p => p.kind !== "tunnel").sort((a, b) => a.id - b.id);
     for (const p of roads) {
-      const cm = cumOf(p), len = cm[cm.length - 1], o0 = HW[p.cls] + SIDEWALK + st.set;
+      const cm = cumOf(p), len = cm[cm.length - 1];
       for (const side of [-1, 1]) {
+        const at = walker(p);
         let t = hash(p.id, side, 401) * 20, n = 0;
         while (t < len) {
           const v1 = hash(p.id * 7 + n, side, 402), v2 = hash(p.id * 7 + n, side, 403), v3 = hash(p.id * 7 + n, side, 404);
-          let w = span(st.front[0], st.front[1], v1), dep = span(st.front[2], st.front[3], v2);
-          const q = walkPoly(p, t + w / 2), nx = -q.uy * side, ny = q.ux * side;
-          const far = Math.abs(q.x + nx * (o0 + dep / 2) - (L.x + B / 2)) > B / 2 + w || Math.abs(q.y + ny * (o0 + dep / 2) - (L.y + B / 2)) > B / 2 + w;
-          if (!far) {
+          const q0 = at(t), probe = HW[p.cls] + SIDEWALK + 60;
+          const d = distAt(q0.x - q0.uy * side * probe, q0.y + q0.ux * side * probe), st = d && (MSTYLE[d.style] || MSTYLE.hdb);
+          if (!st) { t += 60; n++; continue; }
+          const w = span(st.front[0], st.front[1], v1), dep = span(st.front[2], st.front[3], v2), o0 = HW[p.cls] + SIDEWALK + st.set;
+          const q = at(t + w / 2), nx = -q.uy * side, ny = q.ux * side, mx = q.x + nx * (o0 + dep / 2), my = q.y + ny * (o0 + dep / 2);
+          if (mx > X0 - w && mx < X1 + w && my > Y0 - w && my < Y1 + w) {
             const rot = Math.atan2(nx, -ny);
-            for (const f of [1, .78, .6]) { // shrink to fit the block
+            for (const f of [1, .8, .62]) {
               const b = mk(q.x + nx * (o0 + dep * f / 2), q.y + ny * (o0 + dep * f / 2), w * f, dep * f, rot);
-              const cIn = b.cx > L.x && b.cx < L.x + B && b.cy > L.y && b.cy < L.y + B;
-              if (!cIn) break;
-              if (inside(b) && clear(b)) {
-                const kind = pick(st.kinds, v3);
-                place(b, kind, { floors: fl(hash(n, p.id, 405)), roof: kind === "shophouse" ? pick(SHOP_COLS, hash(n, p.id, 406)) : kind === "hdb" ? "#d9d4c4" : undefined, facade: kind === "shophouse" ? pick(SHOP_COLS, hash(n, p.id, 407)) : undefined });
-                if (!dom) dom = rot;
-                break;
-              }
+              if (b.cx < X0 || b.cx >= X1 || b.cy < Y0 || b.cy >= Y1) break;
+              if (inside(b) && clear(b)) { const kind = pick(st.kinds, v3), vv = hash(n, p.id, 405); place(b, kind, { floors: Math.round(span(st.floors[0], st.floors[1], vv)), ...looks(st, kind, hash(n, p.id, 406), hash(n, p.id, 407)) }); break; }
             }
           }
           t += w + span(st.gap[0], st.gap[1], v3); n++;
         }
       }
     }
-    // the back of the block: rows on a lattice squared to the district's grid, the same across every block
-    if (st.fill) {
-      const ga = d.grid[0] * Math.PI / 180, ux = Math.cos(ga), uy = Math.sin(ga), su = st.lat[0], sv = st.lat[1], cx = L.x + B / 2, cy = L.y + B / 2;
-      const a0 = Math.floor((cx * ux + cy * uy) / su), b0 = Math.floor((-cx * uy + cy * ux) / sv), ra = Math.ceil(B * .75 / su) + 1, rb = Math.ceil(B * .75 / sv) + 1;
-      for (let a = a0 - ra; a <= a0 + ra; a++) for (let bq = b0 - rb; bq <= b0 + rb; bq++) {
+    // 2. the backs of the blocks: rows on each district's lattice, the same everywhere
+    const here = new Set(); for (let y = Y0 + 80; y < Y1; y += 160) for (let x = X0 + 80; x < X1; x += 160) { const d = distAt(x, y); if (d) here.add(d); }
+    for (const d of here) {
+      const st = MSTYLE[d.style] || MSTYLE.hdb;
+      if (!st.fill) continue;
+      const ga = d.grid[0] * Math.PI / 180, ux = Math.cos(ga), uy = Math.sin(ga), su = st.lat[0], sv = st.lat[1];
+      const corners = [[X0, Y0], [X1, Y0], [X0, Y1], [X1, Y1]], as = corners.map(([x, y]) => (x * ux + y * uy) / su), bs = corners.map(([x, y]) => (-x * uy + y * ux) / sv);
+      for (let a = Math.floor(Math.min(...as)) - 1; a <= Math.ceil(Math.max(...as)); a++) for (let bq = Math.floor(Math.min(...bs)) - 1; bq <= Math.ceil(Math.max(...bs)); bq++) {
         if (hash(a, bq, 411 + d.id.length) > st.fill) continue;
         const px = (a + .5) * su * ux - (bq + .5) * sv * uy, py = (a + .5) * su * uy + (bq + .5) * sv * ux;
-        if (px < L.x || px >= L.x + B || py < L.y || py >= L.y + B) continue;
+        if (px < X0 || px >= X1 || py < Y0 || py >= Y1 || distAt(px, py) !== d) continue;
         const w = span(st.fillSize[0], st.fillSize[1], hash(a, bq, 412)), dep = span(st.fillSize[2], st.fillSize[3], hash(a, bq, 413));
         const b = mk(px, py, w, dep, ga);
         if (!inside(b) || !clear(b)) continue;
         const kind = pick(st.fillKinds, hash(a, bq, 414)), v = hash(a, bq, 415);
-        place(b, kind, { floors: kind === "container" ? 0 : fl(v), color: kind === "container" ? pick(["#a8553f", "#3f6b80", "#6b7b3f", "#c08a3a", "#7b4f6b", "#5b6770"], v) : undefined, roof: kind === "shophouse" ? pick(SHOP_COLS, v) : kind === "hdb" ? "#d9d4c4" : undefined, facade: kind === "shophouse" ? pick(SHOP_COLS, hash(a, bq, 416)) : undefined });
+        place(b, kind, { floors: kind === "container" ? 0 : Math.round(span(st.floors[0], st.floors[1], v)), ...looks(st, kind, v, hash(a, bq, 416)) });
         if (st.pool && hash(a, bq, 417) < st.pool) { const pb = mk(px - uy * (dep / 2 + 30), py + ux * (dep / 2 + 30), 50, 26, ga); if (inside(pb) && clear(pb)) place(pb, "pool", { floors: 0, solid: false }); }
       }
     }
-    // street trees and trees in the gardens
-    for (let k = 0; k < st.trees * 14; k++) {
-      const x = L.x + 12 + r() * (B - 24), y = L.y + 12 + r() * (B - 24);
-      if (roadAt(x, y, 14) || placed.some(b => inOBB(b, x, y, 12))) continue;
-      h.prop(x, y, d.style === "garden" || d.style === "civic" ? pick(["oak", "oak", "palm"], r()) : pick(["oak", "palm"], r()), { s: .8 + r() * .5 });
+    // 3. file everything under the blocks it touches (with room for its shadow)
+    const cellOf = k => { if (!cells.has(k)) cells.set(k, { b: [], p: [] }); return cells.get(k); };
+    for (const b of own) {
+      const m = b.floors ? Math.min(34, 5 + b.floors * 2.1) : 0;
+      for (let j = Math.floor((b.y - 2) / B); j <= Math.floor((b.y + b.h + m) / B); j++) for (let i = Math.floor((b.x - 2) / B); i <= Math.floor((b.x + b.w + m) / B); i++) cellOf(i + "," + j).b.push(b);
     }
+    // 4. trees on the open ground
+    for (let j = cj * CHK; j < cj * CHK + CHK; j++) for (let i = ci * CHK; i < ci * CHK + CHK; i++) {
+      const d = distAt((i + .5) * B, (j + .5) * B), st = d && (MSTYLE[d.style] || MSTYLE.hdb);
+      if (!st || !st.trees) continue;
+      for (let k = 0; k < st.trees * 14; k++) {
+        const x = i * B + 12 + hash(i, j, 500 + k) * (B - 24), y = j * B + 12 + hash(i, j, 700 + k) * (B - 24);
+        if (roadAt(x, y, 26) || water(x, y) || placed.some(b => x > b.x - 12 && x < b.x + b.w + 12 && y > b.y - 12 && y < b.y + b.h + 12 && b.cs != null && inOBB(b, x, y, 12))) continue;
+        cellOf(i + "," + j).p.push({ x, y, kind: d.style === "garden" || d.style === "civic" ? pick(["oak", "oak", "palm"], hash(i, j, 900 + k)) : pick(["oak", "palm"], hash(i, j, 900 + k)), r: PR.oak || 0, s: .8 + hash(i, j, 950 + k) * .5, a: 0 });
+      }
+    }
+    return cells;
+  }
+  function marinaLot(L, d, h) {
+    const st = MSTYLE[d.style] || MSTYLE.hdb;
+    if (st.ground) L.ground.unshift({ x: L.x, y: L.y, w: B, h: B, kind: st.ground, under: true }); // drawn beneath any water
+    const mine = marinaChunk(Math.floor(L.i / CHK), Math.floor(L.j / CHK)).get(L.i + "," + L.j);
+    if (mine) { L.buildings.push(...mine.b); L.props.push(...mine.p); }
     L.type = "marina-" + d.style;
   }
+  // ---------------------------------------------------------------- Marina City landmarks
+  // Each landmark kind is built from parts in the landmark's own frame (u along its width, v along its depth,
+  // from its centre, in world units): turned buildings, ground shapes and props. Parts are filed under every
+  // block they touch, and each block's lot picks them up.
+  const LM_CELLS = new Map();
+  function landmarkParts(l) {
+    const C = [l.cx * B, l.cy * B], Wd = l.w * B, Hd = l.h * B, out = { b: [], g: [], p: [] };
+    const at = (u, v) => [C[0] + u * l.cs - v * l.sn, C[1] + u * l.sn + v * l.cs];
+    const bl = (u, v, lw, lh, style, o = {}, dr = 0) => {
+      const [cx, cy] = at(u, v), rot = l.th + dr, b = { cx, cy, lw, lh, rot, cs: Math.cos(rot), sn: Math.sin(rot), style, floors: 1, solid: true, lm: l.id, ...o };
+      const cr = obbCorners(b), xs = cr.map(q => q[0]), ys = cr.map(q => q[1]);
+      Object.assign(b, { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) });
+      out.b.push(b); return b;
+    };
+    const rectPoly = (u, v, w, h) => [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([a, b]) => at(u + a, v + b));
+    const gr = (kind, u, v, w, h, o = {}) => out.g.push({ kind, poly: rectPoly(u, v, w, h), under: true, ...o });
+    const ell = (kind, u, v, rx, ry, o = {}) => { const [x, y] = at(u, v); out.g.push({ kind, ell: [x, y, rx, ry, l.th], under: true, ...o }); };
+    const pr = (u, v, kind, o = {}) => { const [x, y] = at(u, v); out.p.push({ x, y, kind, r: kind === "oak" || kind === "palm" || kind === "pine" ? 6 : 0, s: 1, a: 0, ...o }); };
+    const rnd = k => hash(Math.round(l.cx * 10), Math.round(l.cy * 10), k);
+    const ring = (n, rx, ry, kind, k0 = 0) => { for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; pr(Math.cos(a) * rx, Math.sin(a) * ry, kind, { s: .9 + rnd(k + k0) * .4 }); } };
+    switch (l.kind) {
+      case "padang": // a cricket green with a pavilion, edged with rain trees
+        gr("lawn", 0, 0, Wd, Hd); gr("lawn", 0, 0, Wd - 30, Hd - 30, { stripes: true }); gr("pitch", 0, 0, 40, 130);
+        bl(-Wd / 2 + 60, -Hd / 2 + 26, 90, 34, "civic", { floors: 2 });
+        for (let k = 0; k < 12; k++) pr(-Wd / 2 + 20 + k * (Wd - 40) / 11, Hd / 2 - 14, "oak", { s: 1.2 });
+        break;
+      case "cityhall": // a long colonnaded hall, and the old Supreme Court with its dome at one end
+        gr("plaza", 0, 0, Wd, Hd);
+        bl(-Wd * .17, 0, Wd * .62, Hd * .8, "cityhall", { floors: 5 });
+        bl(Wd * .33, 0, Wd * .3, Hd * .86, "cityhall", { floors: 5, dome: "#7ea89a" });
+        break;
+      case "colonial": // white wings with red roofs round a garden court, and palms
+        gr("lawn", 0, 0, Wd, Hd);
+        bl(0, -Hd / 2 + 60, Wd - 40, 90, "colonial", { floors: 3 });
+        bl(-Wd / 2 + 60, 40, 90, Hd - 160, "colonial", { floors: 3 }, 0);
+        bl(Wd / 2 - 60, 40, 90, Hd - 160, "colonial", { floors: 3 });
+        gr("path", 0, 60, 40, Hd - 220); for (let k = 0; k < 8; k++) pr(-110 + (k % 4) * 73, (k < 4 ? -10 : 150), "palm", { s: 1.2 });
+        pr(0, 60, "fountain");
+        break;
+      case "statue": // an original statue spouting water into the bay
+        ell("plaza", 0, 0, Wd / 2, Hd / 2); bl(0, 0, 50, 50, "statue", { floors: 3, glow: "#a8e0ff", canopy: 120, noShadow: true });
+        break;
+      case "esplanade": // two spiky domes joined by a foyer
+        gr("plaza", 0, 0, Wd, Hd);
+        bl(-Wd * .22, 0, Wd * .38, Hd * .78, "durian", { floors: 6, glow: "#ffd9a0" });
+        bl(Wd * .24, 0, Wd * .32, Hd * .66, "durian", { floors: 5, glow: "#ffd9a0" });
+        bl(0, Hd * .18, Wd * .2, Hd * .3, "glass", { floors: 2 });
+        for (let k = 0; k < 9; k++) pr(-Wd / 2 + 30 + k * (Wd - 60) / 8, Hd / 2 - 12, "palm");
+        break;
+      case "flyer": // a giant wheel on its base, lit at night
+        gr("plaza", 0, 0, Wd, Hd);
+        bl(0, Hd * .2, Wd * .5, Hd * .36, "glass", { floors: 2 });
+        bl(0, -Hd * .1, 40, 40, "flyer", { floors: 12, wheel: Wd * .44, glow: "#9fd8ff", noShadow: true });
+        break;
+      case "convention": // a long, low hall with a ribbed roof
+        gr("plaza", 0, 0, Wd, Hd);
+        bl(0, -10, Wd * .92, Hd * .72, "convention", { floors: 4, sign: "MARINA CONVENTION CENTRE" });
+        break;
+      case "sands": // three towers carrying a sky park; a podium with the shops and the casino behind
+        gr("plaza", 0, 0, Wd, Hd);
+        bl(0, Hd * .33, Wd * .9, Hd * .3, "podium", { floors: 5, sign: "BAYFRONT SANDS" });
+        for (const u of [-Wd * .33, 0, Wd * .33]) bl(u, -Hd * .06, 190, 470, "sandstower", { floors: 55, shadow: 90 });
+        bl(-Wd * .03, -Hd * .27, Wd * 1.02, 120, "skypark", { floors: 0, solid: false, glow: "#ffe0a8" });
+        break;
+      case "gardens": { // supertrees, two glass domes, lawns and flower beds
+        gr("lawn", 0, 0, Wd, Hd);
+        for (let k = 0; k < 5; k++) ell("flowers", -Wd * .3 + k * Wd * .16, Hd * .3 + (k % 2) * 40, 60, 30);
+        bl(-Wd * .3, -Hd * .3, Wd * .26, Hd * .3, "glassdome", { floors: 6 });
+        bl(Wd * .02, -Hd * .3, Wd * .22, Hd * .28, "glassdome", { floors: 7 });
+        // the grove: three great trees in the middle, a ring of smaller ones round them
+        const trees = [[.2, 0, 1.6], [.28, .1, 1.5], [.14, .12, 1.45], [.06, -.04, 1.1], [.34, -.08, 1.1], [.36, .26, 1.05], [.04, .3, 1.1], [.22, .3, 1], [.42, .12, 1], [-.04, .14, 1], [.24, -.16, 1.05], [.12, -.18, 1]];
+        for (const [u, v, s] of trees) bl(u * Wd, v * Hd, 30 * s, 30 * s, "supertree", { floors: Math.round(16 * s), canopy: 62 * s, glow: "#d97ee8", noShadow: true });
+        for (let k = 0, n = Math.round(l.w * l.h * 4); k < n; k++) { const u = (rnd(k) - .5) * Wd * .9, v = (rnd(k + 4000) - .5) * Hd * .9; if (u > -Wd * .1 && u < Wd * .5 && v > -Hd * .3 && v < Hd * .4) continue; pr(u, v, rnd(k + 8000) < .5 ? "palm" : "oak"); }
+        break;
+      }
+      case "market": // a covered street: a long striped canopy over two rows of stalls
+        gr("plaza", 0, 0, Wd, Hd);
+        bl(-Wd * .3, 0, Wd * .3, Hd * .96, "stalls", { floors: 1 });
+        bl(Wd * .3, 0, Wd * .3, Hd * .96, "stalls", { floors: 1 });
+        bl(0, 0, Wd * .5, Hd * .98, "canopy", { floors: 0, solid: false, glow: "#ffcf8a" });
+        break;
+      case "mosque":
+        gr("plaza", 0, 0, Wd, Hd);
+        bl(0, 0, Wd * .72, Hd * .72, "mosque", { floors: 3, dome: l.dome || "#d9b44a" });
+        bl(-Wd * .44, -Hd * .44, 34, 34, "minaret", { floors: 16 }); bl(Wd * .44, -Hd * .44, 34, 34, "minaret", { floors: 16 });
+        for (let k = 0; k < 6; k++) pr(-Wd * .4 + k * Wd * .16, Hd * .44, "palm");
+        break;
+      case "temple": // a gate, a courtyard with an urn, and a hall under stacked red roofs
+        gr("plaza", 0, 0, Wd, Hd);
+        bl(0, -Hd * .12, Wd * .78, Hd * .56, "temple", { floors: 4 });
+        bl(0, Hd * .42, Wd * .34, 24, "templegate", { floors: 2 });
+        pr(0, Hd * .2, "urn");
+        break;
+      case "hawker": // an open-sided hall with a vented roof
+        gr("plaza", 0, 0, Wd, Hd);
+        bl(0, 0, Wd * .86, Hd * .8, "hawkerhall", { floors: 2, sign: "HAWKER CENTRE" });
+        break;
+      case "quay": // bright old warehouses along the river under a run of white canopies
+        gr("plaza", 0, 0, Wd, Hd);
+        for (let k = 0; k < 5; k++) bl(-Wd * .4 + k * Wd * .2, -Hd * .14, Wd * .17, Hd * .5, "shophouse", { floors: 3, facade: ["#e8608a", "#5fb7e0", "#f2c14e", "#8ad06a", "#c487e8"][k], glow: ["#ff80aa", "#80d0ff", "#ffd070", "#a0ff90", "#e0a0ff"][k] });
+        for (let k = 0; k < 9; k++) bl(-Wd * .44 + k * Wd * .11, Hd * .3, 70, 70, "petal", { floors: 0, solid: false });
+        break;
+      case "quayrow": // a curving row of shophouse restaurants with tables by the water
+        gr("plaza", 0, 0, Wd, Hd);
+        for (let k = 0; k < 12; k++) bl(-Wd / 2 + 40 + k * (Wd - 80) / 11, -Hd * .12, 64, Hd * .6, "shophouse", { floors: 3, facade: ["#d98b5f", "#7fb3a5", "#e3c06b", "#c9767a", "#8fa9cf", "#e6d3a8"][k % 6], roof: "#b8664a", glow: k % 3 ? null : "#ffd28a" });
+        for (let k = 0; k < 10; k++) pr(-Wd / 2 + 60 + k * (Wd - 120) / 9, Hd * .34, "umbrella", { c: ["#e6735c", "#5fb3ad", "#f0c75e", "#e9e2cf"][k % 4] });
+        break;
+      case "hill": { // a wooded hill park, with the old fort gate and a lighthouse on top
+        for (let k = 0; k < 5; k++) ell("hill" + k, 0, 0, Wd / 2 * (1 - k * .18), Hd / 2 * (1 - k * .18));
+        bl(-Wd * .12, -Hd * .06, 70, 40, "fortgate", { floors: 3 });
+        bl(Wd * .1, -Hd * .1, 30, 30, "lighthouse", { floors: 9, glow: "#fff0b0" });
+        for (let k = 0, n = Math.round(l.w * l.h * 12); k < n; k++) { const a = rnd(k) * Math.PI * 2, r = .3 + rnd(k + 100) * .65; pr(Math.cos(a) * Wd / 2 * r, Math.sin(a) * Hd / 2 * r, rnd(k + 200) < .3 ? "palm" : "oak", { s: 1 + rnd(k + 300) * .5 }); }
+        break;
+      }
+      case "rafflesplace": // a green square in a ring of the city's tallest towers
+        gr("plaza", 0, 0, Wd, Hd); gr("lawn", 0, 0, Wd * .34, Hd * .34);
+        bl(0, 0, 60, 40, "glass", { floors: 1 });
+        for (const [u, v, f] of [[-.3, -.3, 70], [.3, -.3, 64], [-.3, .3, 60], [.3, .3, 74]]) bl(u * Wd, v * Hd, 210, 210, "tower", { floors: f, spire: true, shadow: 80 });
+        ring(10, Wd * .19, Hd * .19, "palm");
+        break;
+      case "botanic": // lawns, Swan Lake, a bandstand and a glasshouse, and a great many trees
+        gr("lawn", 0, 0, Wd, Hd, { stripes: false });
+        ell("pond", -Wd * .2, Hd * .18, Wd * .14, Hd * .12);
+        bl(Wd * .2, -Hd * .2, 60, 60, "bandstand", { floors: 2 });
+        bl(Wd * .28, Hd * .26, 160, 90, "glassdome", { floors: 4 });
+        for (let k = 0, n = Math.round(l.w * l.h * 11); k < n; k++) { const u = (rnd(k) - .5) * Wd * .94, v = (rnd(k + 500) - .5) * Hd * .94; if (Math.hypot((u + Wd * .2) / (Wd * .17), (v - Hd * .18) / (Hd * .15)) < 1) continue; pr(u, v, rnd(k + 900) < .25 ? "palm" : "oak", { s: 1 + rnd(k + 700) * .6 }); }
+        break;
+    }
+    return out;
+  }
+  // footbridges over the water (walkable: see onWalk)
+  for (const w of WALKS) {
+    const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1), rot = Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+    const b = { cx: (w.x1 + w.x2) / 2, cy: (w.y1 + w.y2) / 2, lw: len, lh: w.hw * 2, rot, cs: Math.cos(rot), sn: Math.sin(rot), style: w.style, floors: 0, solid: false, glow: w.style === "helix" ? "#bfe6ff" : null, lm: w.id };
+    const cr = obbCorners(b), xs = cr.map(q => q[0]), ys = cr.map(q => q[1]);
+    Object.assign(b, { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) });
+    w.part = b;
+  }
+  const fileUnder = (x0, y0, x1, y1, add) => { for (let j = Math.floor(y0 / B); j <= Math.floor(y1 / B); j++) for (let i = Math.floor(x0 / B); i <= Math.floor(x1 / B); i++) { const k = i + "," + j; if (!LM_CELLS.has(k)) LM_CELLS.set(k, { b: [], g: [], p: [], zones: [] }); add(LM_CELLS.get(k)); } };
+  for (const l of LMK) {
+    const parts = landmarkParts(l), zone = { cx: l.cx * B, cy: l.cy * B, lw: l.w * B, lh: l.h * B, rot: l.th, cs: l.cs, sn: l.sn };
+    const zc = obbCorners(zone), zx = zc.map(q => q[0]), zy = zc.map(q => q[1]);
+    fileUnder(Math.min(...zx), Math.min(...zy), Math.max(...zx), Math.max(...zy), c => c.zones.push(zone));
+    for (const b of parts.b) { const m = Math.max(b.canopy || 0, b.wheel || 0, b.shadow || (b.floors ? Math.min(34, 5 + b.floors * 2.1) : 0)); fileUnder(b.x - m, b.y - m, b.x + b.w + m, b.y + b.h + m, c => c.b.push(b)); }
+    for (const g of parts.g) { const pts = g.poly || [[g.ell[0] - g.ell[2], g.ell[1] - g.ell[3]], [g.ell[0] + g.ell[2], g.ell[1] + g.ell[3]]], xs = pts.map(q => q[0]), ys = pts.map(q => q[1]), m = g.ell ? Math.max(g.ell[2], g.ell[3]) : 0; fileUnder(Math.min(...xs) - m, Math.min(...ys) - m, Math.max(...xs) + m, Math.max(...ys) + m, c => c.g.push(g)); }
+    for (const p of parts.p) fileUnder(p.x - 30, p.y - 30, p.x + 30, p.y + 30, c => c.p.push(p));
+  }
+  for (const w of WALKS) fileUnder(w.part.x, w.part.y, w.part.x + w.part.w, w.part.y + w.part.h, c => c.b.push(w.part));
   function urbanLot(L, inn, d, h) {
     const { bld, prop, gnd, car, r, parkingRow, trees } = h;
     const { x, y, w, h: hh } = inn;
@@ -1887,6 +2081,26 @@ const World = (() => {
     v.x = (v.i + v.span / 2) * B;
     v.y = sy - (c ? HW[c] + SIDEWALK : 10) - 20;
   }
+  // Marina City's landmarks: the marker goes at the entrance, on the pavement of the nearest ordinary street
+  // (it's where you walk up to the hawker stalls, and where a GPS route ends)
+  function entranceNear(x, y) {
+    let best = null;
+    const r = 8;
+    for (let j = Math.floor(y / B) - r; j <= Math.floor(y / B) + r; j++) for (let i = Math.floor(x / B) - r; i <= Math.floor(x / B) + r; i++)
+      for (const sg of segsAt(i, j)) {
+        if (sg.cls > 2 || sg.p.kind) continue;
+        const { d, t } = segDist(sg, x, y);
+        if (!best || d < best.d) best = { d, sg, t };
+      }
+    if (!best) return null;
+    const { sg, t } = best, px = sg.x1 + (sg.x2 - sg.x1) * t, py = sg.y1 + (sg.y2 - sg.y1) * t, l = Math.hypot(x - px, y - py) || 1;
+    // the pavement is always clear of buildings (they keep back from it), so only water and landmark parts can be in the way;
+    // checking those rather than calling blocked() keeps every block from being built at load time
+    const lmSolid = (qx, qy) => { const c = LM_CELLS.get(Math.floor(qx / B) + "," + Math.floor(qy / B)); return !!c && c.b.some(b => b.solid && inOBB(b, qx, qy, 7)); };
+    for (let o = HW[sg.cls] + SIDEWALK / 2; o < HW[sg.cls] + 80; o += 6) { const qx = px + (x - px) / l * o, qy = py + (y - py) / l * o; if (!lmSolid(qx, qy) && !water(qx, qy)) return { x: qx, y: qy }; }
+    return { x: px + (x - px) / l * (HW[sg.cls] + 4), y: py + (y - py) / l * (HW[sg.cls] + 4) };
+  }
+  for (const v of places) if (v.marina) { const e = entranceNear(v.mx, v.my); if (e) { v.x = e.x; v.y = e.y; } }
 
   // ---------------------------------------------------------------- collision
   function solidAt(L, x, y, r) {

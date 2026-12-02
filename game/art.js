@@ -43,7 +43,7 @@ const Art = (() => {
   }
 
   const GROUND = { city: "#b6ab91", town: "#b5ab8b", forest: "#859263", desert: "#d5b884", beach: "#e4d2a2", airport: "#a39e8c", ocean: "#4d8f98", mountain: "#d5b884", plain: "#93a266" };
-  const GK = { lot: "#96968a", plaza: "#c7bda6", lawn: "#91a06e", yard: "#a29b88", drive: "#aaa493", path: "#cdbf9f", dirt: "#b39d76", garage: "#59605c", bay: "#4f5c5a", showfloor: "#d9d6cb", range: "#8d8a74", pitch: "#6f9757", flowers: "#6a8659", court: "#4f7f8a", canopy: "#dcd5c3", sand: "#e0cc9a", carpet: "#8a1f2b" };
+  const GK = { pond: "#5f9fb8", wicket: "#cdb78a", hill0: "#7f9a5e", hill1: "#88a364", hill2: "#91ac6b", hill3: "#9ab572", hill4: "#a3bd79", lot: "#96968a", plaza: "#c7bda6", lawn: "#91a06e", yard: "#a29b88", drive: "#aaa493", path: "#cdbf9f", dirt: "#b39d76", garage: "#59605c", bay: "#4f5c5a", showfloor: "#d9d6cb", range: "#8d8a74", pitch: "#6f9757", flowers: "#6a8659", court: "#4f7f8a", canopy: "#dcd5c3", sand: "#e0cc9a", carpet: "#8a1f2b" };
   const ASPHALT = "#666966";
 
   // ---------------------------------------------------------------- vegetation & props
@@ -120,6 +120,7 @@ const Art = (() => {
         ellipse(c, x + 3, y + 3, 27, 22, "#4a42352a"); ellipse(c, x, y, 26, 22, "#b7ae9a"); ellipse(c, x, y, 22, 18, "#6fb0b4"); ellipse(c, x, y, 7, 6, "#cdc5b0"); ellipse(c, x, y, 3, 3, "#9fd3d6");
         for (let k = 0; k < 6; k++) rect(c, x - 14 + k * 5, y - 8 + (k % 3) * 6, 3, 1, "#c6e6e2");
         return;
+      case "urn": ellipse(c, x + 3, y + 3, 9, 8, "#2a2a2233"); ellipse(c, x, y, 9, 8, "#7a5a2a"); ellipse(c, x, y, 6, 5, "#b08a3a"); for (let k = 0; k < 4; k++) ellipse(c, x + Math.sin(k) * 3, y - 6 - k * 5, 2 + k, 2 + k, "#e8e2d855"); return;
       case "chimney": ellipse(c, x + 6, y + 6, 10, 9, "#40403a40"); ellipse(c, x, y, 9, 9, "#8c7d6c"); ellipse(c, x, y, 6, 6, "#3a3632"); return;
       case "pump": rect(c, x - 4, y - 3, 8, 6, "#c94f3c"); rect(c, x - 3, y - 2, 6, 2, "#f3e4c4"); return;
       case "plane": plane(c, x, y, p.a); return;
@@ -153,8 +154,8 @@ const Art = (() => {
 
   // ---------------------------------------------------------------- buildings
   function shadowOf(c, b) {
-    if (!b.floors || b.style === "crag") return; // crags cast their own rounded shadow
-    const s = Math.min(34, 5 + b.floors * 2.1);
+    if (!b.floors || b.style === "crag" || b.noShadow) return; // crags (and a few landmarks) cast their own
+    const s = b.shadow || Math.min(34, 5 + b.floors * 2.1);
     if (b.rot != null) { // the hull of the footprint and the footprint shifted by the shadow
       const cs = W.obbCorners(b), pts = cs.concat(cs.map(([x, y]) => [x + s, y + s])).sort((p, q) => p[0] - q[0] || p[1] - q[1]);
       const cross = (o, a, q) => (a[0] - o[0]) * (q[1] - o[1]) - (a[1] - o[1]) * (q[0] - o[0]), lo = [], hi = [];
@@ -257,6 +258,143 @@ const Art = (() => {
         poly(c, pts.map(([px, py]) => [cx + (px - cx) * .82, cy + (py - cy) * .82 - 3]), "#bd7a4a");
         poly(c, pts.map(([px, py]) => [cx + (px - cx) * .6, cy + (py - cy) * .6 - 6]), "#d18f59");
         for (let k = 0; k < 10; k++) rect(c, x + 10 + rnd(k + 20) * (w - 20), y + 10 + rnd(k + 40) * (h - 20), 6, 1, "#e8b07a88");
+        return;
+      }
+      // ---------------- Marina City landmarks
+      case "cityhall": { // neoclassical: pale roof behind a colonnade; the old Supreme Court has a dome
+        rect(c, x - 1, y - 1, w + 2, h + 2, outline); rect(c, x, y, w, h, "#ece6d6");
+        rect(c, x + 4, y + 4, w - 8, h - 22, "#c9c8b9"); rect(c, x + 4, y + 4, w - 8, 3, "#e2e1d4");
+        rect(c, x + 2, y + h - 18, w - 4, 16, "#f6f1e4");
+        for (let k = x + 8; k < x + w - 8; k += 10) { rect(c, k, y + h - 17, 4, 14, "#ddd6c4"); rect(c, k + 4, y + h - 17, 1, 14, "#b9b2a0"); }
+        poly(c, [[x + w / 2 - 34, y + h - 18], [x + w / 2 + 34, y + h - 18], [x + w / 2, y + h - 30]], "#e5dfcf");
+        if (b.dome) { const cx = x + w / 2, cy = y + h * .4, R = Math.min(w, h) * .34; ellipse(c, cx + 8, cy + 8, R + 3, R + 3, "#2a2a2235"); ellipse(c, cx, cy, R + 5, R + 5, "#d8d2c2"); ellipse(c, cx, cy, R, R, shade(b.dome, -.15)); for (let k = 0; k < 8; k++) line(c, cx, cy, cx + Math.cos(k * .785) * R, cy + Math.sin(k * .785) * R, shade(b.dome, -.3), 1); ellipse(c, cx - R * .3, cy - R * .3, R * .45, R * .45, shade(b.dome, .25)); ellipse(c, cx, cy, 5, 5, "#e6d38a"); }
+        return;
+      }
+      case "colonial": { // whitewashed wing, red hipped roof, arcaded verandah to the garden
+        rect(c, x - 1, y - 1, w + 2, h + 2, outline); rect(c, x, y, w, h, "#f3efe4");
+        poly(c, [[x + 4, y + 4], [x + w - 4, y + 4], [x + w - 4 - Math.min(w, h) * .4, y + h * .45], [x + 4 + Math.min(w, h) * .4, y + h * .45]], "#c2694c");
+        poly(c, [[x + 4 + Math.min(w, h) * .4, y + h * .45], [x + w - 4 - Math.min(w, h) * .4, y + h * .45], [x + w - 4, y + h - 14], [x + 4, y + h - 14]], "#ad5b40");
+        for (let k = x + 6; k < x + w - 6; k += 12) { rect(c, k, y + h - 12, 8, 9, "#fbf8ef"); ellipse(c, k + 4, y + h - 12, 4, 3, "#fbf8ef"); }
+        return;
+      }
+      case "statue": { // an original sculpture (a stylised wave), spouting water into the bay
+        const cx = x + w / 2, cy = y + h / 2;
+        ellipse(c, cx + 5, cy + 5, w / 2, h / 2, "#2a2a2233"); ellipse(c, cx, cy, w / 2, h / 2, "#bdb6a4"); ellipse(c, cx, cy, w / 2 - 5, h / 2 - 5, "#d9d3c3");
+        poly(c, [[cx - 12, cy + 10], [cx - 6, cy - 14], [cx + 6, cy - 18], [cx + 12, cy - 6], [cx + 4, cy - 4], [cx + 8, cy + 10]], "#f4f2ea");
+        poly(c, [[cx - 6, cy - 14], [cx + 6, cy - 18], [cx + 4, cy - 10]], "#e2ddd0");
+        for (let k = 0; k < 12; k++) { const t = k / 11; ellipse(c, cx + 14 + t * 80, cy - 6 - Math.sin(t * Math.PI) * 26 + t * 14, 3 - t * 1.5, 3 - t * 1.5, "#bfe9f4cc"); }
+        for (let k = 0; k < 6; k++) ellipse(c, cx + 96 + (W.hash(k, 1, 4) - .5) * 16, cy + 8 + (W.hash(k, 2, 4) - .5) * 10, 3, 2, "#e8f8fbaa");
+        return;
+      }
+      case "durian": { // a dome clad in spiky sunshades
+        const cx = x + w / 2, cy = y + h / 2;
+        ellipse(c, cx, cy, w / 2, h / 2, "#7c7766");
+        for (let r = 1; r > .1; r -= .12) {
+          const n = Math.max(6, Math.round(26 * r));
+          for (let k = 0; k < n; k++) { const a = (k + (r * 10 % 1)) / n * Math.PI * 2, px = cx + Math.cos(a) * w / 2 * r, py = cy + Math.sin(a) * h / 2 * r, sz = 5 + r * 4, lit = Math.cos(a + 2.35) * .2 + (1 - r) * .2; poly(c, [[px - sz, py + sz * .6], [px + sz, py + sz * .6], [px, py - sz]], shade("#b9a77a", lit)); }
+        }
+        ellipse(c, cx - w * .14, cy - h * .14, w * .12, h * .1, "#e8dcb488");
+        return;
+      }
+      case "flyer": { // a giant wheel, seen a little from the south: hub on legs, the rim with its capsules
+        const cx = x + w / 2, cy = y + h / 2, R = b.wheel || 120, hy = cy - R * .55;
+        ellipse(c, cx + R * .5, cy + R * .25, R * .9, R * .22, "#2a2a2228");
+        line(c, cx - 16, cy + 10, cx, hy, "#8f9aa3", 4); line(c, cx + 16, cy + 10, cx, hy, "#8f9aa3", 4);
+        c.save(); c.translate(cx, hy); c.scale(1, .42);
+        c.strokeStyle = "#dfe6ea"; c.lineWidth = 5; c.beginPath(); c.arc(0, 0, R, 0, Math.PI * 2); c.stroke();
+        c.strokeStyle = "#9aa6ad"; c.lineWidth = 1.2; for (let k = 0; k < 28; k++) { const a = k / 28 * Math.PI * 2; c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(a) * R, Math.sin(a) * R); c.stroke(); }
+        for (let k = 0; k < 28; k++) { const a = k / 28 * Math.PI * 2; ellipse(c, Math.cos(a) * R, Math.sin(a) * R, 6, 9, k % 7 ? "#cfe7f2" : "#f2c14e"); }
+        c.restore();
+        ellipse(c, cx, hy, 8, 6, "#6f7b83"); rect(c, cx - 14, cy, 28, 14, "#7a868e");
+        return;
+      }
+      case "convention": { // a long, low hall with a ribbed, curved roof
+        rect(c, x - 1, y - 1, w + 2, h + 2, outline); rect(c, x, y, w, h, "#e4e6e2");
+        for (let k = x + 10; k < x + w - 6; k += 18) rect(c, k, y + 3, 2, h - 16, "#c9cdca");
+        rect(c, x + 2, y + h - 12, w - 4, 10, "#8fb4c0"); for (let k = x + 4; k < x + w - 4; k += 9) rect(c, k, y + h - 11, 1, 8, "#d6e6ea");
+        if (b.sign) sign(c, b, b.sign, x + w / 2, y + h - 18, w * .5);
+        return;
+      }
+      case "podium": { // a low mall: skylights in rows, a glass front
+        rect(c, x - 1, y - 1, w + 2, h + 2, outline); rect(c, x, y, w, h, "#d8d6cc");
+        for (let k = x + 16; k < x + w - 30; k += 46) rect(c, k, y + 10, 28, h - 30, "#a9c7cf");
+        rect(c, x + 2, y + h - 14, w - 4, 12, "#7fa4ae");
+        if (b.sign) sign(c, b, b.sign, x + w / 2, y + h - 20, Math.min(220, w * .4));
+        return;
+      }
+      case "sandstower": { // a tall slab with a curved, ribbed face
+        rect(c, x - 1, y - 1, w + 2, h + 2, outline);
+        const g = c.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, "#b9c7cf"); g.addColorStop(.6, "#e4ecef"); g.addColorStop(1, "#9fb0ba");
+        c.fillStyle = g; c.fillRect(x, y, w, h);
+        for (let k = y + 8; k < y + h - 4; k += 8) rect(c, x + 4, k, w - 8, 1, "#8fa1ab88");
+        return;
+      }
+      case "skypark": { // the long deck across the three towers: gardens, a long pool, and a prow
+        const r = h / 2;
+        c.save(); c.beginPath(); c.moveTo(x + r, y); c.lineTo(x + w - 6, y); c.quadraticCurveTo(x + w + 40, y + h / 2, x + w - 6, y + h); c.lineTo(x + r, y + h); c.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5); c.closePath();
+        c.fillStyle = "#2a2a2240"; c.save(); c.translate(38, 44); c.fill(); c.restore();
+        c.fillStyle = "#7d8f86"; c.fill(); c.clip();
+        rect(c, x, y, w, h * .3, "#6e8a76");
+        rect(c, x + 30, y + h * .62, w * .48, h * .22, "#4fb4c8"); rect(c, x + 30, y + h * .62, w * .48, 2, "#bfeaf2");
+        for (let k = 0; k < 18; k++) ellipse(c, x + 40 + k * (w - 80) / 17, y + h * .16, 6, 5, "#4f7a45");
+        c.restore();
+        return;
+      }
+      case "glassdome": { // a conservatory: a glass shell on white ribs
+        const cx = x + w / 2, cy = y + h / 2;
+        ellipse(c, cx + 10, cy + 10, w / 2, h / 2, "#2a2a2230"); ellipse(c, cx, cy, w / 2 + 2, h / 2 + 2, "#e9eef0"); ellipse(c, cx, cy, w / 2 - 2, h / 2 - 2, "#a9d3dc");
+        for (let k = -4; k <= 4; k++) { c.save(); c.beginPath(); c.ellipse(cx, cy, w / 2 - 2, h / 2 - 2, 0, 0, Math.PI * 2); c.clip(); line(c, cx + k * w / 10, y, cx + k * w / 10 + 10, y + h, "#f4f8f8", 1.4); c.restore(); }
+        ellipse(c, cx - w * .14, cy - h * .16, w * .16, h * .12, "#ffffff55"); ellipse(c, cx + w * .1, cy + h * .08, w * .14, h * .12, "#6f9a5c88");
+        return;
+      }
+      case "supertree": { // a steel tree: a narrow trunk under a wide, latticed canopy
+        const cx = x + w / 2, cy = y + h / 2, R = b.canopy || 40, top = cy - R * .55;
+        ellipse(c, cx + R * .7, cy + R * .4, R * .9, R * .55, "#2a2a2228");
+        rect(c, cx - 3, top, 6, cy - top, "#6b5a6e"); ellipse(c, cx, cy, w / 2, h / 2, "#6b5a6e");
+        ellipse(c, cx, top, R, R * .62, "#7a3f78"); ellipse(c, cx, top, R * .86, R * .52, "#b0549e");
+        c.strokeStyle = "#e5a2d6"; c.lineWidth = 1; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; c.beginPath(); c.moveTo(cx, top); c.lineTo(cx + Math.cos(a) * R * .86, top + Math.sin(a) * R * .52); c.stroke(); }
+        ellipse(c, cx, top, R * .4, R * .25, "#6aa457"); ellipse(c, cx, top, R * .12, R * .08, "#ffd9f2");
+        return;
+      }
+      case "stalls": { // rows of market stalls under bright little roofs
+        rect(c, x, y, w, h, "#7e7769");
+        for (let k = 0; y + k * 22 < y + h - 4; k++) { const col = ["#e6735c", "#f0c75e", "#5fb3ad", "#c46ad8", "#8ad06a"][k % 5]; rect(c, x + 1, y + k * 22 + 1, w - 2, 20, col); rect(c, x + 1, y + k * 22 + 1, w - 2, 3, shade(col, .25)); }
+        return;
+      }
+      case "canopy": { // a long translucent awning over the market street
+        c.globalAlpha = .55; rect(c, x, y, w, h, "#efe6cf"); for (let k = y; k < y + h; k += 14) rect(c, x, k, w, 7, "#e2603f"); c.globalAlpha = 1;
+        for (let k = y + 20; k < y + h; k += 60) ellipse(c, x + w / 2, k, 4, 4, "#ffe7a6");
+        return;
+      }
+      case "temple": { // a hall under two stacked red roofs, ridges trimmed in gold
+        rect(c, x - 1, y - 1, w + 2, h + 2, outline); rect(c, x, y, w, h, "#9e2f27");
+        rect(c, x + 3, y + 3, w - 6, h - 6, "#b8392d"); rect(c, x + 3, y + h / 2 - 2, w - 6, 4, "#e2b44a");
+        rect(c, x + w * .2, y + h * .2, w * .6, h * .6, "#c94434"); rect(c, x + w * .2, y + h / 2 - 2, w * .6, 4, "#f0c95a");
+        for (const [px, py] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) ellipse(c, px, py, 4, 4, "#f0c95a");
+        ellipse(c, x + w / 2, y + h / 2, 5, 5, "#f6dc7a");
+        return;
+      }
+      case "templegate": { rect(c, x - 1, y - 1, w + 2, h + 2, outline); rect(c, x, y, w, h, "#3f7f5e"); rect(c, x, y + h / 2 - 1, w, 2, "#e2b44a"); rect(c, x + 4, y + h - 5, 6, 5, "#b8392d"); rect(c, x + w - 10, y + h - 5, 6, 5, "#b8392d"); return; }
+      case "hawkerhall": { // an open-sided hall: a pale roof with a raised vent along the ridge
+        rect(c, x - 1, y - 1, w + 2, h + 2, outline); rect(c, x, y, w, h, "#d7d3c6");
+        rect(c, x + 6, y + h / 2 - 8, w - 12, 16, "#bdb8a8"); for (let k = x + 10; k < x + w - 10; k += 10) rect(c, k, y + h / 2 - 7, 5, 14, "#a7a292");
+        for (let k = x + 4; k < x + w - 4; k += 26) { rect(c, k, y + 2, 2, h - 4, "#c4bfb0"); }
+        if (b.sign) sign(c, b, b.sign, x + w / 2, y + h - 8, w * .7);
+        return;
+      }
+      case "petal": { c.globalAlpha = .8; for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; ellipse(c, x + w / 2 + Math.cos(a) * w * .2, y + h / 2 + Math.sin(a) * h * .2, w * .26, h * .26, "#f4f2ea"); } ellipse(c, x + w / 2, y + h / 2, 4, 4, "#c9c3b4"); c.globalAlpha = 1; return; }
+      case "fortgate": { rect(c, x - 1, y - 1, w + 2, h + 2, "#5a4e3e"); rect(c, x, y, w, h, "#a99a7e"); rect(c, x + w / 2 - 10, y + h - 14, 20, 14, "#4a4033"); ellipse(c, x + w / 2, y + h - 14, 10, 6, "#4a4033"); for (let k = x + 2; k < x + w - 2; k += 10) rect(c, k, y, 6, 4, "#c2b493"); return; }
+      case "lighthouse": { const cx = x + w / 2, cy = y + h / 2; ellipse(c, cx + 16, cy + 16, 12, 10, "#2a2a2230"); ellipse(c, cx, cy, w / 2, h / 2, "#f4f1e8"); ellipse(c, cx, cy, w / 2 - 5, h / 2 - 5, "#c9473b"); ellipse(c, cx, cy, 4, 4, "#ffe9a0"); return; }
+      case "bandstand": { const cx = x + w / 2, cy = y + h / 2; poly(c, [0, 1, 2, 3, 4, 5, 6, 7].map(k => [cx + Math.cos(k * .785 + .39) * w / 2, cy + Math.sin(k * .785 + .39) * h / 2]), "#f4f1e8"); poly(c, [0, 1, 2, 3, 4, 5, 6, 7].map(k => [cx + Math.cos(k * .785 + .39) * w * .36, cy + Math.sin(k * .785 + .39) * h * .36]), "#6f9a7a"); ellipse(c, cx, cy, 4, 4, "#f4f1e8"); return; }
+      case "helix": { // a footbridge wrapped in a steel double helix
+        rect(c, x, y + 6, w, h, "#2a3a4030"); rect(c, x, y, w, h, "#d7dcdc"); rect(c, x, y + h * .3, w, h * .4, "#bcc4c4");
+        c.strokeStyle = "#7f8f97"; c.lineWidth = 2; for (const ph of [0, Math.PI]) { c.beginPath(); for (let k = 0; k <= w; k += 4) { const yy = y + h / 2 + Math.sin(k / 22 + ph) * h * .55; k ? c.lineTo(x + k, yy) : c.moveTo(x + k, yy); } c.stroke(); }
+        for (let k = x + 11; k < x + w; k += 22) rect(c, k, y - 2, 2, h + 4, "#9aa8ae");
+        return;
+      }
+      case "barrage": { // the dam: a deck with sluice gates along the seaward side
+        rect(c, x, y + 8, w, h, "#2a3a4030"); rect(c, x, y, w, h, "#bdb8aa"); rect(c, x, y + h * .4, w, h * .2, "#a6a192");
+        for (let k = x + 20; k < x + w - 20; k += 46) { rect(c, k, y + h - 16, 30, 14, "#7a8a8f"); rect(c, k + 2, y + h - 14, 26, 3, "#9fb0b5"); }
         return;
       }
       case "shophouse": { // two or three storeys, pitched tile roof, a coloured front with shuttered windows
@@ -373,6 +511,21 @@ const Art = (() => {
 
   // ---------------------------------------------------------------- ground
   function groundPatch(c, g, L) {
+    if (g.poly || g.ell) { // a landmark's ground: a turned rectangle or an ellipse
+      const col = GK[g.kind] || "#999";
+      if (g.poly) poly(c, g.poly, col);
+      else { c.save(); c.translate(g.ell[0], g.ell[1]); c.rotate(g.ell[4] || 0); ellipse(c, 0, 0, g.ell[2], g.ell[3], col); if (g.kind === "pond") { ellipse(c, 0, 0, g.ell[2] - 6, g.ell[3] - 6, "#6aaec4"); for (let k = 0; k < 14; k++) rect(c, -g.ell[2] * .6 + W.hash(k, 3, 9) * g.ell[2] * 1.2, -g.ell[3] * .5 + W.hash(k, 4, 9) * g.ell[3], 8, 1, "#a9dbe6"); } c.restore(); }
+      if (g.kind === "lawn" && g.stripes && g.poly) { // mowing stripes
+        c.save(); c.beginPath(); g.poly.forEach(([px, py], k) => k ? c.lineTo(px, py) : c.moveTo(px, py)); c.closePath(); c.clip();
+        const [ax, ay] = g.poly[0], [bx, by] = g.poly[1], ux = (bx - ax), uy = (by - ay), ul = Math.hypot(ux, uy);
+        c.strokeStyle = "#9cab77"; c.lineWidth = 12;
+        for (let d = 0; d < ul; d += 24) { c.beginPath(); c.moveTo(ax + ux / ul * d - uy / ul * 2000, ay + uy / ul * d + ux / ul * 2000); c.lineTo(ax + ux / ul * d + uy / ul * 2000, ay + uy / ul * d - ux / ul * 2000); c.stroke(); }
+        c.restore();
+      }
+      if (g.kind === "pitch" && g.poly) { const cx = g.poly.reduce((s, q) => s + q[0], 0) / 4, cy = g.poly.reduce((s, q) => s + q[1], 0) / 4; poly(c, g.poly.map(([px, py]) => [cx + (px - cx) * .5, cy + (py - cy) * .9]), GK.wicket); }
+      if (g.kind === "flowers" && g.ell) for (let k = 0; k < 40; k++) { const a = W.hash(k, 7, 3) * 6.28, r = Math.sqrt(W.hash(k, 8, 3)) * .9; rect(c, g.ell[0] + Math.cos(a) * g.ell[2] * r, g.ell[1] + Math.sin(a) * g.ell[3] * r, 3, 3, ["#e07aa0", "#f2e4a0", "#c46ad8", "#ff9a6a"][k % 4]); }
+      return;
+    }
     const { x, y, w, h, kind } = g, rnd = k => W.hash(Math.round(x), Math.round(y), k);
     if (kind === "stall") { rect(c, x, y, 1, h, "#e1d7b8"); return; }
     rect(c, x, y, w, h, GK[kind] || "#999");
@@ -812,10 +965,11 @@ const Art = (() => {
     if (reg === "desert") for (let k = 0; k < 18; k++) ellipse(c, x0 + rnd(k + 60) * B, y0 + rnd(k + 90) * B, 14 + rnd(k) * 16, 4 + rnd(k + 7) * 4, "#c9a87266");
     if (reg === "mountain") relief(c, i, j);
     if (reg === "plain") for (let k = 0; k < 46; k++) ellipse(c, x0 + rnd(k + 60) * B, y0 + rnd(k + 90) * B, 7 + rnd(k) * 12, 4 + rnd(k + 7) * 6, k % 3 ? "#7f915755" : "#adb57a44");
+    for (const g of L.ground) if (g.under) groundPatch(c, g, L); // ground that water may lie over (Marina City)
     if (nearWater(i, j, reg)) waterLayer(c, i, j);
     for (const p of BRIDGES) if (p.box.x0 < (i + 1) * B + 260 && p.box.x1 > i * B - 260 && p.box.y0 < (j + 1) * B + 260 && p.box.y1 > j * B - 260) bridgeUnder(c, p, i, j); // shadows reach past the deck
     for (const p of W.PIERS) pier(c, p, i, j);
-    for (const g of L.ground) groundPatch(c, g, L);
+    for (const g of L.ground) if (!g.under) groundPatch(c, g, L);
     if (reg === "airport") runway(c, i, j);
     roads(c, i, j, urb, reg);
     polyRoads(c, i, j, urb, reg);

@@ -146,6 +146,31 @@ const MapData = {
     ],
     // a fountain roundabout where these roads meet
     roundabouts: [[94, 44]],
+    // Landmarks (stage 4). at: centre, size: [w, h] in blocks, rot: degrees. Each clears the street grid under
+    // it; its look comes from its kind (landmarkParts in world.js). A `service` makes it a usable place
+    // (food, mosque); every landmark is listed under Sights on the map. Walkways are footpaths over water.
+    landmarks: [
+      { id: "padang", name: "The Padang", kind: "padang", at: [79.4, 49.6], size: [4.2, 2.4], rot: 14, icon: "flag", desc: "Cricket green" },
+      { id: "cityhall", name: "City Hall", kind: "cityhall", at: [80.1, 46.4], size: [4.2, 1.3], rot: 14, icon: "pin", desc: "City Hall & old Supreme Court" },
+      { id: "colonial", name: "Grand Colonial Hotel", kind: "colonial", at: [77, 38.4], size: [3.6, 2.6], rot: 20, icon: "star", desc: "Historic hotel" },
+      { id: "tide", name: "Tide Fountain", kind: "statue", at: [85.6, 52.7], size: [1, 1], rot: 45, icon: "pin", desc: "Statue at the river mouth" },
+      { id: "esplanade", name: "Esplanade Theatres", kind: "esplanade", at: [91, 48.7], size: [4, 2.2], rot: -20, icon: "star", desc: "Concert halls" },
+      { id: "flyer", name: "Bay Flyer", kind: "flyer", at: [106, 41.4], size: [3.2, 1.4], rot: 0, icon: "pin", desc: "Giant observation wheel" },
+      { id: "convention", name: "Marina Convention Centre", kind: "convention", at: [100.2, 46.4], size: [4.6, 2.2], rot: -20, icon: "pin", desc: "Convention centre" },
+      { id: "sands", name: "Bayfront Sands", kind: "sands", at: [97, 67.8], size: [8.6, 3.6], rot: 0, icon: "dice", desc: "Hotel, sky park and casino" },
+      { id: "supertrees", name: "Supertree Gardens", kind: "gardens", at: [100, 76.6], size: [9.6, 6], rot: -24, icon: "pin", desc: "Gardens and glass domes" },
+      { id: "bugismarket", name: "Bugis Street Market", kind: "market", at: [83.4, 29.4], size: [.9, 4.2], rot: -40, icon: "bag", desc: "Covered street market" },
+      { id: "kgmosque", name: "Kampong Glam Mosque", kind: "mosque", at: [88.4, 20.2], size: [2.2, 2.2], rot: -40, service: "mosque", dome: "#d9b44a", icon: "mosque", desc: "Mosque" },
+      { id: "temple", name: "Jade Lantern Temple", kind: "temple", at: [59.6, 69.4], size: [2, 1.6], rot: -48, icon: "pin", desc: "Temple" },
+      { id: "chinahawker", name: "Lantern Street Hawker Centre", kind: "hawker", at: [60.2, 78.2], size: [2, 1.5], rot: -48, service: "food", menu: "hawker", icon: "food", desc: "Hawker centre" },
+      { id: "clarkequay", name: "Clarke Quay", kind: "quay", at: [45.6, 51], size: [5, 1.4], rot: -12, icon: "star", desc: "Riverside nightlife" },
+      { id: "boatquay", name: "Boat Quay", kind: "quayrow", at: [71, 59.2], size: [6, .9], rot: 4, icon: "food", desc: "Riverside restaurants" },
+      { id: "fortcanning", name: "Fort Canning Hill", kind: "hill", at: [46.4, 42], size: [5, 5], rot: 0, icon: "pin", desc: "Hill park" },
+      { id: "rafflesplace", name: "Raffles Place", kind: "rafflesplace", at: [75.6, 64.2], size: [5, 5], rot: -48, icon: "pin", desc: "The tallest towers" },
+      { id: "botanic", name: "Botanic Gardens", kind: "botanic", at: [8.6, 9.4], size: [13, 11], rot: 8, icon: "pin", desc: "Gardens and Swan Lake" },
+      { id: "helix", name: "Helix Bridge", kind: "walkway", style: "helix", from: [95.4, 50.4], to: [97.4, 64.9], width: .3, icon: "pin", desc: "Footbridge across the bay" },
+      { id: "barrage", name: "Bay Barrage", kind: "walkway", style: "barrage", from: [115.4, 56.4], to: [115.4, 65.8], width: .55, icon: "pin", desc: "Dam across the bay mouth" }
+    ],
     // names for the junctions nearest these points on these roads (races and missions can use them)
     named: { wchNorth: { road: "West Coast Highway", at: [-1.4, 36] }, wchSouth: { road: "West Coast Highway", at: [-1.9, 62] } },
     roads: [

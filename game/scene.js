@@ -191,6 +191,7 @@ const Scene = (() => {
     W.eachLotNear(view.left + view.w / 2, view.top + view.h / 2, view.w / 2 + 80, view.h / 2 + 80, L => {
       for (const p of L.props) if (p.kind === "lamp" && inView(p.x, p.y)) hole(p.x, p.y - 8, 78, .85);
       for (const b of L.buildings) if (b.sign && inView(b.x + b.w / 2, b.y + b.h)) hole(b.x + b.w / 2, b.y + b.h - 8, 46, .7);
+      for (const b of L.buildings) if (b.glow && inView(b.x + b.w / 2, b.y + b.h / 2, 200)) hole(b.cx != null ? b.cx : b.x + b.w / 2, b.cy != null ? b.cy : b.y + b.h / 2, Math.max(60, Math.min(200, (b.canopy || b.wheel || Math.max(b.w, b.h) / 2) * 1.2)), .8);
       if (L.type === "tower" || L.type === "plaza2" || L.type === "hotel" || L.type === "office") for (const b of L.buildings) for (let k = 0; k < 3; k++) { const hx = b.x + W.hash(b.x | 0, k, 2) * b.w, hy = b.y + W.hash(b.y | 0, k, 3) * b.h; if (inView(hx, hy) && W.hash(L.i, L.j, k + (Math.floor(G.clock / 90))) < .6) hole(hx, hy, 14, .55); }
     });
     for (const v of W.places) if (inView(v.x, v.y)) hole(v.x, v.y, 54, .8);
@@ -224,6 +225,19 @@ const Scene = (() => {
       if ((v.driver || v.ai) && dark > .2) { const ca = Math.cos(v.a), sa = Math.sin(v.a), bk = -v.M.len / 2; c.globalAlpha = .5 * dark; A.ellipse(c, v.x + ca * bk, v.y + sa * bk, 7, 7, v.braking ? "#ff4030" : "#801810"); c.globalAlpha = 1; }
     }
     if (dark > .2) W.eachLotNear(view.left + view.w / 2, view.top + view.h / 2, view.w / 2 + 40, view.h / 2 + 40, L => { c.globalAlpha = .12 * dark; for (const p of L.props) if (p.kind === "lamp" && inView(p.x, p.y, 40)) A.ellipse(c, p.x, p.y - 6, 40, 40, "#ffc070"); c.globalAlpha = 1; });
+    if (dark > .2) { // lit landmarks: supertrees, the wheel, the sky park, the quays
+      const seen = new Set();
+      W.eachLotNear(view.left + view.w / 2, view.top + view.h / 2, view.w / 2 + 120, view.h / 2 + 120, L => {
+        for (const b of L.buildings) if (b.glow && !seen.has(b) && inView(b.x + b.w / 2, b.y + b.h / 2, 200)) {
+          seen.add(b);
+          const x = b.cx != null ? b.cx : b.x + b.w / 2, y = b.cy != null ? b.cy : b.y + b.h / 2, R = Math.max(40, Math.min(160, (b.canopy || b.wheel || Math.max(b.lw || b.w, b.lh || b.h) / 2)));
+          c.globalAlpha = (.22 + .06 * Math.sin(t * 2 + x * .01)) * dark;
+          const yy = b.style === "supertree" ? y - (b.canopy || 40) * .55 : b.style === "flyer" ? y - (b.wheel || 100) * .55 : y;
+          A.ellipse(c, x, yy, R, b.style === "flyer" ? R * .5 : R * .8, b.glow);
+        }
+      });
+      c.globalAlpha = 1;
+    }
     c.globalCompositeOperation = "source-over";
   }
 
