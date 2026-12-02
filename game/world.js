@@ -171,13 +171,21 @@ const World = (() => {
   // Inside these 16×16-block zones the grid streets are removed and replaced by winding
   // streets with cul-de-sacs (see suburbStreets below). Zone edges are avenues, so they stay.
   const ZONES = [
-    { id: "hillcrest", name: "Hillcrest Heights", x0: 70, y0: 72, x1: 86, y1: 88 },
-    { id: "terracehills", name: "Terrace Hills", x0: 118, y0: 56, x1: 134, y1: 72 },
-    { id: "coral", name: "Coral Gardens", x0: 78, y0: 144, x1: 94, y1: 160 },
-    { id: "mesavista", name: "Mesa Vista", x0: 158, y0: 136, x1: 174, y1: 152 }
+    { id: "hillcrest", name: "Hillcrest Heights", kind: "suburb", x0: 70, y0: 72, x1: 86, y1: 88 },
+    { id: "terracehills", name: "Terrace Hills", kind: "suburb", x0: 118, y0: 56, x1: 134, y1: 72 },
+    { id: "coral", name: "Coral Gardens", kind: "suburb", x0: 78, y0: 144, x1: 94, y1: 160 },
+    { id: "mesavista", name: "Mesa Vista", kind: "suburb", x0: 158, y0: 136, x1: 174, y1: 152 },
+    { id: "westbrook", name: "Westbrook", kind: "suburb", x0: 86, y0: 96, x1: 102, y1: 120 },
+    { id: "eastgate", name: "Eastgate Park", kind: "suburb", x0: 174, y0: 96, x1: 190, y1: 112 },
+    // star junctions: eight streets meet at a big fountain roundabout
+    { id: "circus", name: "Midtown Circus", kind: "plaza", x0: 94, y0: 72, x1: 110, y1: 88 },
+    { id: "fcircus", name: "Foundry Circus", kind: "plaza", x0: 150, y0: 96, x1: 166, y1: 112 },
+    // crooked old streets on a warped lattice, with T-junctions and mini roundabouts
+    { id: "oldharbor", name: "Old Harbor", kind: "oldtown", x0: 110, y0: 136, x1: 134, y1: 152 }
   ];
   const roundabouts = new Set(), RB = 64, ISLAND = 24; // filled in after the races are routed
-  const miniRb = [], MRB = 42, MISLAND = 15; // mini roundabouts at free junctions (suburb centres)
+  const miniRb = [], MRB = 42, MISLAND = 15; // roundabouts at free junctions: { key, x, y, r, isl }
+  const miniAt = (x, y, m = 0, inner = false) => { for (const q of miniRb) { const R = (inner ? q.isl : q.r) + m; if (Math.abs(x - q.x) < R && Math.abs(y - q.y) < R && Math.hypot(x - q.x, y - q.y) < R) return q; } return null; };
   const zoneAt = (i, j) => ZONES.find(z => i >= z.x0 && i < z.x1 && j >= z.y0 && j < z.y1) || null;
   const zoneLineV = (i, j) => ZONES.some(z => i > z.x0 && i < z.x1 && j >= z.y0 && j < z.y1);
   const zoneLineH = (i, j) => ZONES.some(z => j > z.y0 && j < z.y1 && i >= z.x0 && i < z.x1);
@@ -375,20 +383,61 @@ const World = (() => {
   addPoly("Mesa Road", 1, [213, 102], [], "mesaJ");
   addPoly("Mesa Road", 1, "mesaJ", [[220, 104], [226, 104.2], [233, 108], [239.5, 115]], "mesaFar");
   addPoly("Mesa Road", 1, "mesaFar", [[247, 133], [246, 145], [238, 155], [224, 161.5], [210, 160]], JN("rampE152"));
-  // winding suburban streets: four entrances meet near the middle; each arm has a cul-de-sac
+  // non-grid neighbourhoods (see ZONES)
   const culdesacs = [];
+  const ROWS = ["Market Street", "Chapel Row", "Mill Street", "Quay Street", "Ropewalk"];
+  const COLS = ["Cobble Lane", "Tanner's Way", "Bell Street", "Saddler Lane", "Anchor Lane", "Lantern Row"];
   for (const z of ZONES) {
-    const h = k => hash(z.x0, z.y0, k) - .5, mx = z.x0 + 8, my = z.y0 + 8, id = z.id;
+    const h = k => hash(z.x0, z.y0, k) - .5, mx = (z.x0 + z.x1) / 2, my = (z.y0 + z.y1) / 2, id = z.id;
     const ok = (i, j) => inCity(i, j) || inCity(i - 1, j) || inCity(i, j - 1) || inCity(i - 1, j - 1);
+    if (z.kind === "plaza") {
+      J[id + "C"] = [mx, my];
+      miniRb.push({ key: id + "C", x: mx * B, y: my * B, r: 104, isl: 60, plaza: true });
+      const arms = [
+        [[mx, z.y0], [], 2], [[z.x1, my], [], 2], [[mx, z.y1], [], 2], [[z.x0, my], [], 2],
+        [[z.x0 + 2, z.y0], [[z.x0 + 3, z.y0 + 2.4]], 1], [[z.x1, z.y0 + 2], [[z.x1 - 2.4, z.y0 + 3]], 1],
+        [[z.x1 - 2, z.y1], [[z.x1 - 3, z.y1 - 2.4]], 1], [[z.x0, z.y1 - 2], [[z.x0 + 2.4, z.y1 - 3]], 1]
+      ];
+      for (const [g, c, cls] of arms) if (ok(g[0], g[1])) addPoly(z.name, cls, g, c, id + "C");
+      continue;
+    }
+    if (z.kind === "oldtown") {
+      const gx = [], gy = [], nk = (a, b) => id + "L" + a + "_" + b;
+      for (let x = z.x0 + 4; x < z.x1; x += 4) gx.push(x);
+      for (let y = z.y0 + 4; y < z.y1; y += 4) gy.push(y);
+      gx.forEach((x, a) => gy.forEach((y, b) => { J[nk(a, b)] = [x + h(100 + a * 7 + b) * 1.6, y + h(200 + a * 7 + b) * 1.6]; }));
+      const wig = (p, q, k) => { const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy) || 1, o = h(k) * 1.4; return [[(p[0] + q[0]) / 2 - dy / L * o, (p[1] + q[1]) / 2 + dx / L * o]]; };
+      const links = [], deg = new Map(), bump = k => deg.set(k, (deg.get(k) || 0) + 1);
+      gy.forEach((y, b) => gx.forEach((x, a) => {
+        if (a + 1 < gx.length) links.push([nk(a, b), nk(a + 1, b), ROWS[b % ROWS.length], 300 + a * 7 + b]);
+        if (b + 1 < gy.length) links.push([nk(a, b), nk(a, b + 1), COLS[a % COLS.length], 400 + a * 7 + b]);
+      }));
+      for (const l of links) { bump(l[0]); bump(l[1]); }
+      const edges = [];
+      gy.forEach((y, b) => { edges.push([[z.x0, y], nk(0, b), ROWS[b % ROWS.length]]); edges.push([[z.x1, y], nk(gx.length - 1, b), ROWS[b % ROWS.length]]); });
+      gx.forEach((x, a) => { edges.push([[x, z.y0], nk(a, 0), COLS[a % COLS.length]]); edges.push([[x, z.y1], nk(a, gy.length - 1), COLS[a % COLS.length]]); });
+      for (const e of edges) bump(e[1]);
+      // knock out some links (never leaving a corner with fewer than 2 ways out) so blocks vary
+      const keep = [];
+      for (const l of links) { if (hash(l[3], z.x0, 9) < .3 && deg.get(l[0]) > 2 && deg.get(l[1]) > 2) { deg.set(l[0], deg.get(l[0]) - 1); deg.set(l[1], deg.get(l[1]) - 1); } else keep.push(l); }
+      const edgeKeep = [];
+      edges.forEach((e, k) => { if (k > 1 && hash(k, z.y0, 11) < .3 && deg.get(e[1]) > 2 && ok(e[0][0], e[0][1])) deg.set(e[1], deg.get(e[1]) - 1); else if (ok(e[0][0], e[0][1])) edgeKeep.push(e); });
+      for (const [a, b, name, k] of keep) addPoly(name, 1, a, wig(J[a], J[b], k), b);
+      for (const [g, n, name] of edgeKeep) addPoly(name, 1, g, [], n);
+      gx.forEach((x, a) => gy.forEach((y, b) => { const k = nk(a, b); if (deg.get(k) >= 4) miniRb.push({ key: k, x: J[k][0] * B, y: J[k][1] * B, r: 40, isl: 13 }); }));
+      continue;
+    }
+    // winding suburban streets: four entrances meet at a mini roundabout; each arm has a cul-de-sac
     J[id + "C"] = [mx + h(1) * 3, my + h(2) * 3];
-    miniRb.push({ key: id + "C", x: J[id + "C"][0] * B, y: J[id + "C"][1] * B });
+    miniRb.push({ key: id + "C", x: J[id + "C"][0] * B, y: J[id + "C"][1] * B, r: MRB, isl: MISLAND });
     J[id + "W"] = [z.x0 + 4 + h(3), my + 1.5 + h(4)]; J[id + "N"] = [mx - 1.5 + h(5), z.y0 + 4 + h(6)];
     J[id + "E"] = [z.x1 - 4 + h(7), my - 1.5 + h(8)]; J[id + "S"] = [mx + 1.5 + h(9), z.y1 - 4 + h(10)];
+    const gm = [Math.round(mx), Math.round(my)];
     const arms = [
-      { g: [z.x0, my], m: "W", c1: [z.x0 + 2, my + .4], dead: [z.x0 + 3.2 + h(11), z.y0 + 3 + h(12)], via: [z.x0 + 2.5, my - 3.5] },
-      { g: [mx, z.y0], m: "N", c1: [mx - .4, z.y0 + 2], dead: [z.x1 - 3 + h(13), z.y0 + 3.2 + h(14)], via: [mx + 3.5, z.y0 + 2.5] },
-      { g: [z.x1, my], m: "E", c1: [z.x1 - 2, my - .4], dead: [z.x1 - 3.2 + h(15), z.y1 - 3 + h(16)], via: [z.x1 - 2.5, my + 3.5] },
-      { g: [mx, z.y1], m: "S", c1: [mx + .4, z.y1 - 2], dead: [z.x0 + 3 + h(17), z.y1 - 3.2 + h(18)], via: [mx - 3.5, z.y1 - 2.5] }
+      { g: [z.x0, gm[1]], m: "W", c1: [z.x0 + 2, gm[1] + .4], dead: [z.x0 + 3.2 + h(11), z.y0 + 3 + h(12)], via: [z.x0 + 2.5, my - 3.5] },
+      { g: [gm[0], z.y0], m: "N", c1: [gm[0] - .4, z.y0 + 2], dead: [z.x1 - 3 + h(13), z.y0 + 3.2 + h(14)], via: [mx + 3.5, z.y0 + 2.5] },
+      { g: [z.x1, gm[1]], m: "E", c1: [z.x1 - 2, gm[1] - .4], dead: [z.x1 - 3.2 + h(15), z.y1 - 3 + h(16)], via: [z.x1 - 2.5, my + 3.5] },
+      { g: [gm[0], z.y1], m: "S", c1: [gm[0] + .4, z.y1 - 2], dead: [z.x0 + 3 + h(17), z.y1 - 3.2 + h(18)], via: [mx - 3.5, z.y1 - 2.5] }
     ];
     for (const a of arms) {
       if (!ok(a.g[0], a.g[1])) continue;
@@ -475,7 +524,7 @@ const World = (() => {
     if (c && Math.abs(y - jj * B) < HW[c] + m) return c;
     const h = nodeHW(i, jj);
     if (h && Math.abs(x - i * B) < h + m && Math.abs(y - jj * B) < h + m) return 1;
-    for (const m2 of miniRb) if (Math.abs(x - m2.x) < MRB + m && Math.abs(y - m2.y) < MRB + m && Math.hypot(x - m2.x, y - m2.y) < MRB + m) return 1;
+    if (miniAt(x, y, m)) return 1;
     if (roundabouts.size && roundabouts.has(i + "," + jj) && Math.hypot(x - i * B, y - jj * B) < RB + m) return 2;
     return polyAt(x, y, m);
   }
@@ -624,7 +673,7 @@ const World = (() => {
         const [ex, ey] = side === "n" ? [L.x + t, L.y] : side === "s" ? [L.x + t, L.y + sh * B] : side === "w" ? [L.x, L.y + t] : [L.x + sw * B, L.y + t];
         c = Math.max(c, polyAt(ex, ey, 2));
       }
-      return c ? HW[c] + (urb ? SIDEWALK : 8) : (urb ? 10 : 2);
+      return c ? HW[c] + (urb ? SIDEWALK : 8) : zoneAt(ox, oy) ? 0 : (urb ? 10 : 2);
     };
     const iN = edgeHW("n"), iS = edgeHW("s"), iW = edgeHW("w"), iE = edgeHW("e");
     const inn = { x: L.x + iW, y: L.y + iN, w: sw * B - iW - iE, h: sh * B - iN - iS };
@@ -632,7 +681,7 @@ const World = (() => {
     const dry = (x, y, w, h) => !water(x, y) && !water(x + w, y) && !water(x, y + h) && !water(x + w, y + h) && !water(x + w / 2, y + h / 2);
     const bld = (x, y, w, h, style, o = {}) => {
       if (w < 8 || h < 8 || !dry(x - 4, y - 4, w + 8, h + 8)) return null;
-      for (let a = 0; a <= 4; a++) for (let b2 = 0; b2 <= 4; b2++) if (polyAt(x + w * a / 4, y + h * b2 / 4, 10)) return null;
+      for (let a = 0; a <= 4; a++) for (let b2 = 0; b2 <= 4; b2++) if (polyAt(x + w * a / 4, y + h * b2 / 4, 10) || miniAt(x + w * a / 4, y + h * b2 / 4, 22)) return null;
       const b = { x, y, w, h, style, floors: 1, solid: true, ...o };
       L.buildings.push(b);
       return b;
@@ -641,9 +690,9 @@ const World = (() => {
       if (water(x, y) || roadAt(x, y, 6)) return;
       L.props.push({ x, y, kind, r: PR[kind] || 0, s: 1, a: 0, ...o });
     };
-    const gnd = (x, y, w, h, kind, o = {}) => L.ground.push({ x, y, w, h, kind, ...o });
+    const gnd = (x, y, w, h, kind, o = {}) => { if (kind === "stall" && (polyAt(x, y + h / 2, 16) || miniAt(x, y + h / 2, 16))) return; L.ground.push({ x, y, w, h, kind, ...o }); };
     const car = (x, y, a, model) => {
-      if (water(x, y)) return;
+      if (water(x, y) || polyAt(x, y, 22) || miniAt(x, y, 22)) return;
       L.parked.push({ x, y, a, model: model || pick(CARPOOL, r()), color: pick(PAINT, r()), id: key + "#" + L.parked.length });
     };
     const parkingRow = (x, y, w, facing, n, chance = .6) => { // stalls along a row
@@ -676,7 +725,8 @@ const World = (() => {
       let wet = 0;
       for (let a = 0; a <= 4; a++) for (let b = 0; b <= 4; b++) if (water(inn.x + inn.w * a / 4, inn.y + inn.h * b / 4)) wet++;
       if (wet) L.type = "riverside";
-      else if (zoneAt(ox, oy)) L.type = "suburb";
+      else if (zoneAt(ox, oy) && zoneAt(ox, oy).kind === "suburb") L.type = "suburb";
+      else if (zoneAt(ox, oy) && zoneAt(ox, oy).kind === "oldtown") L.type = r() < .12 ? "park" : "oldtown";
       else if (s === 2) L.type = pick(d.big, r());
       else {
         const entries = Object.entries(d.w), total = entries.reduce((n, e) => n + e[1], 0);
@@ -848,6 +898,21 @@ const World = (() => {
         bld(x + 12, y + 12, w * .62, hh * .7, "factory", { floors: 3, roof: "#8d8d83" });
         prop(x + w * .82, y + 40, "chimney");
         prop(x + w * .82, y + 100, "chimney");
+        break;
+      }
+      case "oldtown": { // terraced shops and houses packed between crooked streets
+        gnd(x, y, w, hh, "lot");
+        const names = ["BAKERY", "TAVERN", "BOOKS", "ANTIQUES", "CHANDLER", "TAILOR", "CAFE", "FISH MKT", "PAWN", "BARBER"];
+        const old = ["#a8644f", "#b8735a", "#9a6a55", "#c08a62", "#8c7466", "#b09070", "#7e8a7a"];
+        for (let b = 0; b < 3; b++) for (let a = 0; a < 3; a++) {
+          const bw = (w - 8) / 3, bh = (hh - 8) / 3, bx = x + 4 + a * bw, by = y + 4 + b * bh;
+          if (r() < .12) { prop(bx + bw / 2, by + bh / 2, "oak", { s: .8 }); continue; }
+          const shop = r() < .4;
+          bld(bx + 2, by + 2, bw - 4, bh - 4, shop ? "shop" : "house", shop
+            ? { floors: 2, roof: pick(old, r()), sign: pick(names, r()), awning: pick(["#7a4f3a", "#5b6e5a", "#8a5060", "#3f6670"], r()) }
+            : { floors: 1 + (r() < .6 ? 1 : 0), roof: pick(old, r()) });
+        }
+        if (r() < .5) prop(x + w / 2, y + hh / 2, "lamp");
         break;
       }
       case "suburb": { // houses scattered between the curving streets
@@ -1082,7 +1147,7 @@ const World = (() => {
   function blocked(x, y, r = 5) {
     if (x < r || y < r || x > width - r || y > height - r) return true;
     { const ni = Math.round(x / B), nj = Math.round(y / B); if (roundabouts.has(ni + "," + nj) && Math.hypot(x - ni * B, y - nj * B) < ISLAND + r) return true; }
-    for (const m2 of miniRb) if (Math.abs(x - m2.x) < 60 && Math.abs(y - m2.y) < 60 && Math.hypot(x - m2.x, y - m2.y) < MISLAND + r) return true;
+    if (miniAt(x, y, r, true)) return true;
     if (water(x, y) && !roadAt(x, y)) return true;
     const i = Math.floor(x / B), j = Math.floor(y / B);
     const L = lot(i, j);
@@ -1308,7 +1373,7 @@ const World = (() => {
     places, byId, races, raceRoute, packages, pickups,
     lot, blocked, wallAt, eachNear, eachLotNear, nearestNode, findPath, merged, cellType,
     polys, pnodes, attach, link, polyAt, polyName, nearestPoly, polyLane, segsAt, nearestAny, roadSpot, gkey,
-    ZONES, zoneAt, isRoundabout, roundabouts, RB, ISLAND, culdesacs, miniRb, MRB, MISLAND, isMiniRb: key => miniRb.some(m2 => m2.key === key), JN
+    ZONES, zoneAt, isRoundabout, roundabouts, RB, ISLAND, culdesacs, miniRb, MRB, MISLAND, miniAt, miniOf: key => miniRb.find(m2 => m2.key === key) || null, isMiniRb: key => miniRb.some(m2 => m2.key === key), JN
   };
 })();
 if (typeof module !== "undefined") module.exports = World;

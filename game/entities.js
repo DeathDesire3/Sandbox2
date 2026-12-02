@@ -132,9 +132,11 @@ const Ent = (() => {
     const endKey = fwd ? p.b : p.a, end = W.pnodes.get(endKey);
     const gridEnd = end.grid, da = fwd ? p.db : p.da;
     const xEnd = gridEnd ? W.crossHW(gridEnd[0], gridEnd[1], (da + 2) % 4) + 20 : 0;
+    const mEnd = !gridEnd && W.miniOf(endKey), mR = mEnd ? mEnd.r + 14 : 0;
     for (const q of lp) {
       if (skipNear && hyp(q.x - skipNear.x, q.y - skipNear.y) < skipNear.r) continue;
       if (gridEnd && hyp(q.x - end.x, q.y - end.y) < xEnd) continue;
+      if (mEnd && hyp(q.x - end.x, q.y - end.y) < mR) continue;
       ai.wp.push(q);
     }
     ai.cls = p.cls; ai.came = { p, fwd }; ai.turnAt = -1;
@@ -156,11 +158,11 @@ const Ent = (() => {
       opts = n.adj;
     }
     let pick;
-    const mini = W.isMiniRb(ai.pkey);
+    const mini = W.miniOf(ai.pkey);
     if (ai.goal) pick = opts.reduce((b, o) => { const far = W.pnodes.get(o.fwd ? o.p.b : o.p.a), sc = goalScore(ai, far.x, far.y); return !b || sc < b.sc ? { o, sc } : b; }, null).o;
     else { const same = opts.filter(o => came && o.p.cls === came.p.cls && o.p.name === came.p.name); pick = same.length && rand() < .7 ? W.pick(same, rand()) : W.pick(opts, rand()); }
     if (mini) { // circle the little island anticlockwise
-      const R = W.MRB + 12;
+      const R = mini.r + 12, ring = (mini.r + mini.isl) / 2 + 2;
       while (ai.wp.length && hyp(ai.wp[ai.wp.length - 1].x - n.x, ai.wp[ai.wp.length - 1].y - n.y) < R) ai.wp.pop();
       const ep = ai.wp[ai.wp.length - 1] || { x: v.x, y: v.y };
       const lp = W.polyLane(pick.p, pick.fwd, 0), xp = lp.find(q => hyp(q.x - n.x, q.y - n.y) > R) || lp[lp.length - 1];
@@ -168,7 +170,8 @@ const Ent = (() => {
       let delta = ((thIn - thOut) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
       if (delta < .5) delta += Math.PI * 2;
       ai.turnAt = ai.wp.length;
-      for (let t = .25; t < delta - .15; t += .4) ai.wp.push({ x: n.x + Math.cos(thIn - t) * 28, y: n.y + Math.sin(thIn - t) * 28 });
+      const step = Math.min(.4, 34 / ring);
+      for (let t = step * .6; t < delta - step * .4; t += step) ai.wp.push({ x: n.x + Math.cos(thIn - t) * ring, y: n.y + Math.sin(thIn - t) * ring });
       polyPlan(v, pick.p, pick.fwd, ai.lane || 0, { x: n.x, y: n.y, r: R });
       return;
     }
@@ -355,7 +358,7 @@ const Ent = (() => {
   function spawnTraffic(x, y) {
     const node = W.nearestNode(x, y, 2), pp = W.nearestPoly(x, y, 420);
     if (pp && (!node || pp.d < hyp(node[0] * B - x, node[1] * B - y))) {
-      if (W.water(pp.x, pp.y) && pp.p.cls < 3 || vehicles.some(o => Math.abs(o.x - pp.x) < 80 && Math.abs(o.y - pp.y) < 80)) return null;
+      if (W.water(pp.x, pp.y) && pp.p.cls < 3 || W.miniAt(pp.x, pp.y, 40) || vehicles.some(o => Math.abs(o.x - pp.x) < 80 && Math.abs(o.y - pp.y) < 80)) return null;
       const urb0 = W.urban(W.region(Math.floor(pp.x / B), Math.floor(pp.y / B)));
       const v = spawnVehicle(W.pick(urb0 ? D.traffic.city : D.traffic.rural, rand()), pp.x, pp.y, 0);
       v.driver = "npc"; v.npcLook = D.randomLook(rand);
@@ -392,7 +395,7 @@ const Ent = (() => {
       const node = W.nearestNode(x, y, 3);
       if (!node) {
         const pp = W.nearestPoly(x, y, 500);
-        if (!pp || vehicles.some(o => Math.abs(o.x - pp.x) < 60 && Math.abs(o.y - pp.y) < 60)) continue;
+        if (!pp || W.miniAt(pp.x, pp.y, 40) || vehicles.some(o => Math.abs(o.x - pp.x) < 60 && Math.abs(o.y - pp.y) < 60)) continue;
         const v = spawnVehicle("police", pp.x, pp.y, 0);
         v.driver = "cop"; v.crew = G.wanted.level >= 3 ? 2 : 1 + (rand() < .5 ? 1 : 0); v.siren = true;
         startPoly(v, pp, "cop");
@@ -873,7 +876,7 @@ const Ent = (() => {
       const low = G.S && G.S.lowSpec;
       const nearHwy = W.segsAt(Math.floor(px / B), Math.floor(py / B)).length > 0 || W.nearestPoly(px, py, 900);
       const sub = W.zoneAt(Math.floor(px / B), Math.floor(py / B));
-      const want = sub ? (low ? 6 : 9) : urb ? (low ? 14 : 22) : reg === "airport" ? 3 : reg === "beach" ? 6 : nearHwy ? (low ? 7 : 11) : low ? 3 : 4;
+      const want = sub ? (sub.kind === "suburb" ? (low ? 6 : 9) : (low ? 8 : 12)) : urb ? (low ? 14 : 22) : reg === "airport" ? 3 : reg === "beach" ? 6 : nearHwy ? (low ? 7 : 11) : low ? 3 : 4;
       const have = vehicles.filter(v => v.ai && v.ai.kind === "traffic").length;
       if (have < want) {
         const ang = rand() * Math.PI * 2, dist = viewR + 60 + rand() * 260;

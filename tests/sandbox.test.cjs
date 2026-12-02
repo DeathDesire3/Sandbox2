@@ -89,10 +89,11 @@ test("curved expressways and country roads connect the county", () => {
   for (let j = 40; j < 168; j += 3) for (let i = 70; i < 190; i += 3) { const L = world.lot(i, j); shapes.add(L.sw + "x" + L.sh); }
   for (const sh of ["1x1", "2x1", "1x2", "2x2"]) assert.ok(shapes.has(sh), sh);
   // roundabouts, curvy suburbs with cul-de-sacs, and Y-shaped highway interchanges
-  assert.ok(world.roundabouts.size >= 8 && world.miniRb.length === 4, "roundabouts");
+  assert.ok(world.roundabouts.size >= 8 && world.miniRb.length >= 8, "roundabouts");
+  assert.ok(world.ZONES.some(z => z.kind === "plaza") && world.ZONES.some(z => z.kind === "oldtown"), "plazas and old town");
+  for (const z of world.ZONES) for (const k of world.pnodes.keys()) if (k.startsWith(z.id)) assert.ok(world.findPath([100, 128], k), k + " reachable");
   assert.ok(world.culdesacs.length >= 10, "cul-de-sacs");
   assert.ok(world.polys.filter(p => p.name === "Beltway exit").length >= 16, "slip roads");
-  for (const z of world.ZONES) assert.ok(world.findPath([100, 128], z.id + "C"), z.name + " reachable");
 });
 
 test("traffic drives the expressway", () => {

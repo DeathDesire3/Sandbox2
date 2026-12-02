@@ -421,8 +421,8 @@ const Art = (() => {
     }
     for (const sg of segs) seg(sg, sg.hw * 2, sg.cls === 3 ? "#5c5f5d" : sg.cls === 2 ? "#626563" : "#686b67");
     for (const n of bulbs) { ellipse(c, n.x, n.y, 40, 40, "#686b67"); ellipse(c, n.x, n.y, 9, 9, "#8a9a66"); }
-    const minis = W.miniRb.filter(m => m.x > i * B - 80 && m.x < (i + 1) * B + 80 && m.y > j * B - 80 && m.y < (j + 1) * B + 80);
-    for (const m of minis) { ellipse(c, m.x, m.y, W.MRB + 12, W.MRB + 12, shoulder); ellipse(c, m.x, m.y, W.MRB, W.MRB, "#686b67"); }
+    const minis = W.miniRb.filter(m => m.x > i * B - m.r - 20 && m.x < (i + 1) * B + m.r + 20 && m.y > j * B - m.r - 20 && m.y < (j + 1) * B + m.r + 20);
+    for (const m of minis) { ellipse(c, m.x, m.y, m.r + 12, m.r + 12, shoulder); ellipse(c, m.x, m.y, m.r, m.r, "#686b67"); }
     for (const sg of segs) {
       if (sg.cls === 1) seg(sg, 2, "#d6bb7e", 0, [12, 12]);
       else if (sg.cls === 2) { seg(sg, 1.6, "#d6bb7e", -2); seg(sg, 1.6, "#d6bb7e", 2); seg(sg, 1.6, "#dedad0", -23, [14, 14]); seg(sg, 1.6, "#dedad0", 23, [14, 14]); }
@@ -433,11 +433,22 @@ const Art = (() => {
       }
     }
     for (const m of minis) { // repaint the junction over the centre lines, then the island
-      ellipse(c, m.x, m.y, W.MRB - 2, W.MRB - 2, "#686b67");
-      ellipse(c, m.x + 3, m.y + 3, W.MISLAND + 2, W.MISLAND + 2, "#2a2a2233");
-      ellipse(c, m.x, m.y, W.MISLAND + 2, W.MISLAND + 2, "#d8d1bb");
-      ellipse(c, m.x, m.y, W.MISLAND, W.MISLAND, "#7f9a5e");
-      for (let k = 0; k < 6; k++) rect(c, m.x + Math.cos(k) * 8 - 1, m.y + Math.sin(k) * 8 - 1, 3, 3, ["#e07aa0", "#f2e4a0"][k % 2]);
+      ellipse(c, m.x, m.y, m.r - 2, m.r - 2, "#686b67");
+      if (m.plaza) { // dashed lane ring and give-way marks
+        c.save(); c.strokeStyle = "#e8e4d8"; c.lineWidth = 2; c.setLineDash([12, 12]);
+        c.beginPath(); c.arc(m.x, m.y, (m.r + m.isl) / 2 + 2, 0, Math.PI * 2); c.stroke(); c.restore();
+      }
+      ellipse(c, m.x + 3, m.y + 3, m.isl + 2, m.isl + 2, "#2a2a2233");
+      ellipse(c, m.x, m.y, m.isl + 2, m.isl + 2, "#d8d1bb");
+      ellipse(c, m.x, m.y, m.isl, m.isl, "#7f9a5e");
+      if (m.plaza) { // paved fountain in a ring of lawn
+        ellipse(c, m.x, m.y, m.isl * .62, m.isl * .62, "#d8d1bb");
+        ellipse(c, m.x, m.y, m.isl * .48, m.isl * .48, "#b9b2a0");
+        ellipse(c, m.x, m.y, m.isl * .42, m.isl * .42, "#5f9fb8");
+        ellipse(c, m.x, m.y, m.isl * .14, m.isl * .14, "#d8d1bb");
+        ellipse(c, m.x, m.y, m.isl * .07, m.isl * .07, "#bfe4f0");
+        for (let k = 0; k < 16; k++) rect(c, m.x + Math.cos(k * .3927) * m.isl * .8 - 1.5, m.y + Math.sin(k * .3927) * m.isl * .8 - 1.5, 4, 4, ["#e07aa0", "#f2e4a0", "#c46ad8"][k % 3]);
+      } else for (let k = 0; k < 6; k++) rect(c, m.x + Math.cos(k) * m.isl * .55 - 1, m.y + Math.sin(k) * m.isl * .55 - 1, 3, 3, ["#e07aa0", "#f2e4a0"][k % 2]);
     }
     c.restore();
   }
