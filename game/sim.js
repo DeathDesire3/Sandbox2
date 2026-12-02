@@ -331,7 +331,18 @@ const Game = (() => {
     if (p.car) {
       const v = p.car;
       let gas = hold("w", "arrowup") ? 1 : 0, brake = hold("s", "arrowdown") ? 1 : 0, steer = (hold("d", "arrowright") ? 1 : 0) - (hold("a", "arrowleft") ? 1 : 0);
-      if (stick.active) { steer = clamp(stick.x * 1.3, -1, 1); if (stick.y < -.25) gas = clamp(-stick.y * 1.4, 0, 1); if (stick.y > .35) brake = 1; }
+      const smag = Math.min(1, hyp(stick.x, stick.y));
+      if (stick.active && smag > .2) { // the car drives toward wherever you push the stick (screen direction)
+        const want = Math.atan2(stick.y, stick.x), vf = E.fwdSpeed(v), diff = E.angDiff(v.a, want);
+        if (Math.abs(diff) > 2.35 && vf < 70) { // pointing behind you: back up toward it
+          brake = smag; gas = 0;
+          steer = clamp(-E.angDiff(v.a, want + Math.PI) * 1.8, -1, 1);
+        } else {
+          steer = clamp(diff * 2, -1, 1);
+          gas = smag * (Math.abs(diff) > 1.5 ? .55 : 1);
+          if (Math.abs(diff) > 1.9 && vf > 140) { gas = 0; brake = .7; } // sharp U-turn: slow down first
+        }
+      }
       if (input.has("gas")) gas = 1;
       if (input.has("brake")) brake = 1;
       v.ctl.gas = gas; v.ctl.brake = brake; v.ctl.steer = steer; v.ctl.hand = hold(" ", "hand") ? 1 : 0;

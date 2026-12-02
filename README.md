@@ -14,7 +14,7 @@ The game is plain HTML and JavaScript. There's no `npm`/`pnpm install` and no bu
 Phone controls:
 - Put your left thumb anywhere on the left side and a joystick appears.
 - **FIRE** auto-aims when tapped. Hold it and drag in any direction to aim.
-- In a car you get **GAS / BRAKE / DRIFT** pedals, or push the stick forward to accelerate.
+- In a car, push the stick in the direction you want to go and the car drives that way (point behind you to reverse). The **GAS / BRAKE / DRIFT** pedals still work too.
 - The pause menu has fullscreen, vibration, camera zoom and a box for typing cheats.
 - Graphics quality adjusts itself if the phone struggles.
 
