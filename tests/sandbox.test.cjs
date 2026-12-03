@@ -706,3 +706,39 @@ test("at five stars the FBI joins the chase: black SUVs and agents in suits with
   assert.ok(suv, "Bureau SUVs respond");
   assert.ok(agent, "agents deploy");
 });
+
+test("pedestrians jump clear of your car, and running someone over only draws the police if they see it", () => {
+  const { game, world, ent, step, enterStarter } = start();
+  enterStarter();
+  const v = game.p.car;
+  const road = world.polys.find(p => p.cls >= 2 && !p.kind && p.pts.length > 12), lane = world.polyLane(road, true, 0);
+  const drive = (n, spd) => { for (let i = 0; i < n; i++) { v.vx = Math.cos(v.a) * spd; v.vy = Math.sin(v.a) * spd; v.ctl = { gas: 0, brake: 0, steer: 0, hand: 0 }; game.p.hp = 100; game.tick(1 / 60); } };
+  const clearCops = () => { game.setWanted(0); for (const u of ent.vehicles.slice()) if (u.model === "police" || u.model === "fbi") ent.removeVehicle(u); for (const q of ent.peds.slice()) if (q.cop) q.dead = true; ent.heli = null; };
+  // a crowd standing in the road: most get out of the way
+  let inPath = 0, hurt = 0;
+  for (let leg = 0; leg < 6; leg++) {
+    clearCops();
+    const q = lane[1], r = lane[4];
+    v.x = q.x; v.y = q.y; v.a = Math.atan2(r.y - q.y, r.x - q.x);
+    const crowd = [];
+    for (let n = 1; n <= 5; n++) { const p = ent.spawnPed(v.x + Math.cos(v.a) * (90 + n * 60), v.y + Math.sin(v.a) * (90 + n * 60), {}); p.hp0 = p.hp; crowd.push(p); }
+    drive(110, 280);
+    inPath += crowd.length; hurt += crowd.filter(p => p.dead || p.hp < p.hp0).length;
+  }
+  assert.ok(hurt / inPath < .35, "most people dive clear (" + hurt + "/" + inPath + " hit)");
+  // nobody official watching: no stars
+  clearCops();
+  let q = lane[1], r = lane[4];
+  v.x = q.x; v.y = q.y; v.a = Math.atan2(r.y - q.y, r.x - q.x);
+  let victim = ent.spawnPed(v.x + Math.cos(v.a) * 120, v.y + Math.sin(v.a) * 120, {}); victim.freeze = 9; victim.state = "stand"; victim.timer = 0; const hp0 = victim.hp;
+  drive(60, 280);
+  assert.ok(victim.dead || victim.hp < hp0, "hit the frozen pedestrian");
+  assert.equal(game.wanted.level, 0, "no witnesses, no stars");
+  // with a patrol car watching, it's a crime
+  clearCops();
+  v.x = q.x; v.y = q.y; v.vx = v.vy = 0;
+  const cop = ent.spawnVehicle("police", v.x - Math.sin(v.a) * 120, v.y + Math.cos(v.a) * 120, v.a); cop.driver = "cop";
+  victim = ent.spawnPed(v.x + Math.cos(v.a) * 120, v.y + Math.sin(v.a) * 120, {}); victim.freeze = 9; victim.state = "stand"; victim.timer = 0;
+  drive(60, 280);
+  assert.ok(game.wanted.level >= 1, "the police saw that");
+});

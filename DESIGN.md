@@ -119,6 +119,7 @@ Everything below runs headless in `game/sim.js` and `game/entities.js` and is te
 ### Pedestrians
 - Peds walk between sidewalk corner points around each node and cross at crosswalks. They flee from gunfire and explosions, can be run over or shot, and drop cash.
 - 25% are "tough" and punch back. Beach peds wander on the sand.
+- A car coming at them over 50 speed, about 0.6 s away and in line with its path: 88% leap sideways out of its path (200 speed for 0.36 s, to the side they're already on unless it's a wall), 12% freeze for 1.2 s.
 
 ### Combat
 | Weapon | Slot | Notes |
@@ -136,8 +137,8 @@ Everything below runs headless in `game/sim.js` and `game/entities.js` and is te
 - Body armor absorbs damage first.
 
 ### Wanted level (0–5★)
-- Crimes add heat: shooting near people, hitting or killing peds, carjacking in view of a cop, hurting cops, destroying cars and robbing stores. Heat thresholds map to stars.
-- Cop cars spawn by star count (2/4/6/8/10). They chase on roads and ram from 2★. Officers get out to arrest you at 1★ and shoot from 2★. A helicopter with a searchlight joins at 4★. At 5★ the FBI joins (see Gangs).
+- Crimes add heat: shooting near people, hitting or killing peds, carjacking in view of a cop, hurting cops, destroying cars and robbing stores. Heat thresholds map to stars. Hitting or killing someone **with your car** only counts if police see it (a patrol car within 650, an officer within 520, or the helicopter).
+- Cop cars spawn by star count (2/4/6/8/10). They chase on roads. At 1★ they sit on your tail and wait for you to stop; they ram from 2★ and go all out from 3★. Below 3★ a police bump does 40% of the usual damage to your car. Officers get out to arrest you at 1★ and shoot from 2★. A helicopter with a searchlight joins at 4★. At 5★ the FBI joins (see Gangs).
 - Stay out of sight for `8 + 4×stars` seconds and the stars drop one at a time while they flash. A respray clears them instantly.
 - **BUSTED:** a cop holds you while you're slow or on foot. Fine of $250 per star, respawn at Central Precinct.
 - **WASTED:** HP reaches 0. $100 hospital fee, respawn at the nearest hospital.

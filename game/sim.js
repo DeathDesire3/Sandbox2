@@ -50,6 +50,8 @@ const Game = (() => {
   const blk = (x, y, r) => S.inside ? Interior.blocked(S.inside, x, y, r) : W.blocked(x, y, r);
   const worldPos = () => S.inside ? { x: S.inside.back.x, y: S.inside.back.y } : { x: body().x, y: body().y };
   const viewR = () => hyp(S.viewW, S.viewH) / 2 / cam.zoom;
+  // any police in sight of (x, y): a patrol car (chasing or not), an officer on foot, or the helicopter
+  const copsSee = (x, y, r) => E.vehicles.some(v => (v.model === "police" || v.model === "fbi") && v.driver && !v.dead && hyp(v.x - x, v.y - y) < r) || E.peds.some(q => q.cop && !q.dead && hyp(q.x - x, q.y - y) < r * .8) || !!(E.heli && hyp(E.heli.x - x, E.heli.y - y) < 900);
   const nearCops = (x, y, r) => E.vehicles.some(v => v.ai && v.ai.kind === "cop" && hyp(v.x - x, v.y - y) < r) || E.peds.some(q => q.cop && !q.dead && hyp(q.x - x, q.y - y) < r * .8);
   const garageSpot = v => {
     if (v.bay) return { x: v.bay.x, y: v.bay.y, a: v.bay.a }; // a Marina venue's bay, squared to its street
@@ -132,10 +134,12 @@ const Game = (() => {
     if (S.noCops || p.dead) return;
     const fj = S.fbi.job;
     if (fj && fj.kind === "raid" && fj.phase === "fight" && kind !== "hitcop" && kind !== "killcop" && kind !== "copcar" && hyp(x - fj.at.x, y - fj.at.y) < 900) return; // the agents have your back
-    const add = { shots: .35, assault: .6, hitped: 1.2, killped: 2.2, hitcop: 2.5, killcop: 5, copcar: 3, carjack: 1.2, destroy: 1.5, explosion: 1.6, rob: 5, killgang: 1.3, killmob: 4.2 }[kind] || 1;
+    // hitting someone with your car only counts if the police see it; shooting is heard everywhere
+    if ((kind === "runover" || kind === "roadkill") && !copsSee(x, y, 650)) { if (kind === "roadkill") S.stats.kills++; return; }
+    const add = { shots: .35, assault: .6, hitped: 1.2, killped: 2.2, runover: 1.2, roadkill: 2.2, hitcop: 2.5, killcop: 5, copcar: 3, carjack: 1.2, destroy: 1.5, explosion: 1.6, rob: 5, killgang: 1.3, killmob: 4.2 }[kind] || 1;
     if (kind === "carjack" && !nearCops(x, y, 520)) return;
     if (kind === "assault" && !nearCops(x, y, 520) && !E.peds.some(q => !q.dead && hyp(q.x - x, q.y - y) < 220)) return;
-    if (kind === "killped" || kind === "killgang" || kind === "killmob") S.stats.kills++;
+    if (kind === "killped" || kind === "roadkill" || kind === "killgang" || kind === "killmob") S.stats.kills++;
     if (kind === "killcop") S.stats.cops++;
     wanted.heat = Math.min(40, wanted.heat + add);
     let lvl = 0;

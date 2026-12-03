@@ -455,16 +455,17 @@ const Ent = (() => {
       }
       return;
     }
-    chase(v, dt, tgt, lvl >= 2, "cop");
+    chase(v, dt, tgt, lvl >= 3 ? 2 : lvl >= 2 ? 1 : 0, "cop");
   }
-  function chase(v, dt, tgt, fast, kind) { // pursue a target: straight at it when close, by road when far
-    const ai = v.ai, d = hyp(tgt.x - v.x, tgt.y - v.y);
+  function chase(v, dt, tgt, fast, kind) { // pursue a target: straight at it when close, by road when far. fast: 0 tail, 1 ram, 2 all-out
+    const ai = v.ai, d = hyp(tgt.x - v.x, tgt.y - v.y), push = fast === true ? 2 : fast || 0;
     if (d < 280) { // direct pursuit
       const lead = clamp(d / 300, 0, .6);
       const tx = tgt.x + (tgt.vx || 0) * lead, ty = tgt.y + (tgt.vy || 0) * lead;
       const da = angDiff(v.a, Math.atan2(ty - v.y, tx - v.x));
       v.ctl.steer = clamp(da * 2.2, -1, 1);
-      const want = fast ? 420 : d > 70 ? 260 : 60;
+      const tsp = hyp(tgt.vx || 0, tgt.vy || 0);
+      const want = push === 2 ? 420 : push === 1 ? (d > 60 ? 340 : Math.max(tsp + 40, 120)) : d > 120 ? 280 : d > 60 ? Math.max(0, tsp - 10) : 0; // at 1 star they sit on your tail and wait for you to stop
       throttle(v, Math.abs(da) > 1.4 ? 120 : want);
       ai.wp.length = 0; ai.prev = { x: v.x, y: v.y };
       ai.direct = true;
@@ -1032,6 +1033,29 @@ const Ent = (() => {
     p.moving = false;
     return d;
   }
+  // a car bearing down on someone: most leap clear, sideways to its path; a few freeze
+  function diveFrom(p, v, dt) {
+    if (p.dive > 0) {
+      const nx = p.x + p.dvx * dt, ny = p.y + p.dvy * dt;
+      if (!W.blocked(nx, ny, 4) && !W.water(nx, ny)) { p.x = nx; p.y = ny; }
+      p.a = Math.atan2(p.dvy, p.dvx); p.moving = true; p.running = true;
+      p.dive -= dt;
+      return true;
+    }
+    if (p.freeze > 0) { p.freeze -= dt; return false; }
+    const sp = speedOf(v);
+    if (sp < 50) return false;
+    const dx = p.x - v.x, dy = p.y - v.y;
+    if (Math.abs(dx) > 280 || Math.abs(dy) > 280) return false;
+    const hx = v.vx / sp, hy = v.vy / sp, along = dx * hx + dy * hy, side = dy * hx - dx * hy;
+    if (along < 0 || along > v.M.len / 2 + sp * .6 || Math.abs(side) > v.M.wid / 2 + 14) return false;
+    if (rand() < .12) { p.freeze = 1.2; return false; } // frozen in the headlights
+    let sgn = Math.abs(side) > 2 ? Math.sign(side) : (rand() < .5 ? 1 : -1);
+    const px = -hy, py = hx; // left of the car's path (screen coords)
+    if (W.blocked(p.x + px * sgn * 30, p.y + py * sgn * 30, 4)) sgn = -sgn;
+    p.dvx = px * sgn * 200; p.dvy = py * sgn * 200; p.dive = .36;
+    return true;
+  }
   function pedAI(p, dt) {
     p.punch = Math.max(0, p.punch - dt);
     if (p.knock) { // tumbling from a hit
@@ -1046,6 +1070,7 @@ const Ent = (() => {
     if (p.gang) { gangAI(p, dt); return; }
     if (p.state === "copgang") { copGangAI(p, dt); return; }
     const pl = G.p, plTarget = pl.car || pl;
+    if (pl.car && !p.cop && p.state !== "fight" && diveFrom(p, pl.car, dt)) return;
     switch (p.state) {
       case "walk": {
         if (!p.target) { snapCorner(p); if (p.state !== "walk") return; }
@@ -1115,7 +1140,7 @@ const Ent = (() => {
       if (p.gang && G) G.dropCash(p.x, p.y, 40 + Math.floor(rand() * (p.notable ? 600 : 160)) + (p.bag || 0));
       if (p.bag && G) G.emit("notice", "The Family's protection money is on the pavement ($" + p.bag + ")");
       else if (rand() < .55 && G) G.dropCash(p.x, p.y, 10 + Math.floor(rand() * 60));
-      if (by === "player" && G) G.crime(p.cop ? "killcop" : p.gang ? (Gangs.isMafia(p.gang) ? "killmob" : "killgang") : "killped", p.x, p.y);
+      if (by === "player" && G) G.crime(p.cop ? "killcop" : p.gang ? (Gangs.isMafia(p.gang) ? "killmob" : "killgang") : p.byCar ? "roadkill" : "killped", p.x, p.y);
       if (GANGS_ON()) {
         if (p.gang) Gangs.killed(p, by);
         else if (typeof by === "string" && by.startsWith("gang:")) Gangs.crime(by.slice(5), "murder", p.x, p.y, !nearPlayer(p, 900));
@@ -1291,8 +1316,10 @@ const Ent = (() => {
             u.vx += j * nx / mu; u.vy += j * ny / mu;
             const impact = -rel;
             if (impact > 70) {
-              damageVehicle(v, (impact - 70) * .9 * mu / tot * 2, u.driver === "player" ? "player" : null);
-              damageVehicle(u, (impact - 70) * .9 * mv / tot * 2, v.driver === "player" ? "player" : null);
+              // below 3 stars a police bump only dents your car; they want you stopped, not dead
+              const soft = (x, o) => x.driver === "player" && o.ai && o.ai.kind === "cop" && G && G.wanted.level < 3 ? .4 : 1;
+              damageVehicle(v, (impact - 70) * .9 * mu / tot * 2 * soft(v, u), u.driver === "player" ? "player" : null);
+              damageVehicle(u, (impact - 70) * .9 * mv / tot * 2 * soft(u, v), v.driver === "player" ? "player" : null);
               if (G) G.emit("crash", { v, power: impact });
               for (const [x, o] of [[v, u], [u, v]]) {
                 if (x.ai && x.ai.kind === "traffic" && o.driver === "player") { x.ai.panic = 6; if (impact > 160 && rand() < .3 && x.driver === "npc") bail(x, rand() < .4); }
@@ -1314,8 +1341,10 @@ const Ent = (() => {
       if (sp > 55 && (v.z || 0) < 10) {
         if (isPlayer) { G.hurtPlayer(sp * .16, { vehicle: v }); G.p.knockX = Math.cos(a) * sp * .5; G.p.knockY = Math.sin(a) * sp * .5; return; }
         const by = v.driver === "player" ? "player" : null;
-        if (by && !p.knock) G.crime(p.cop ? "hitcop" : "hitped", p.x, p.y);
+        if (by && !p.knock) G.crime(p.cop ? "hitcop" : p.gang ? "hitped" : "runover", p.x, p.y);
+        p.byCar = !!by;
         damagePed(p, sp * .3, by, Math.atan2(v.vy, v.vx), sp * .7);
+        p.byCar = false;
         if (G) G.emit("thud", p);
       } else {
         const push = 30;
